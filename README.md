@@ -28,7 +28,7 @@ Run the graphical interface:
 python gui.py
 ```
 
-The GUI lets you select one or more replay files, choose the analysis mode and chart styles, and cancel between analysis tasks. **Configure numeric parameters...** opens controls for the graph duration limit, rolling KPS window, smoothing thresholds, and PNG resolution. Values are validated and saved with the input/output folder preferences. It remembers the last input and output folders. Summary CSV export is enabled by default; comparison requires at least two replays of the same beatmap. Use **Open output folder** to view the most recently generated report.
+The GUI supports Traditional Chinese, Simplified Chinese, and English; Traditional Chinese is the default for new settings, and the selected language is saved between runs. It lets you select one or more replay files, choose the analysis mode and chart styles, and cancel between analysis tasks. **Configure numeric parameters...** opens controls for the graph duration limit, rolling KPS window, smoothing thresholds, and PNG resolution. Values are validated and saved with the input/output folder preferences. It remembers the last input and output folders. Summary CSV export is enabled by default; comparison requires at least two replays of the same beatmap. Use **Open output folder** to view the most recently generated report.
 
 Numeric parameter defaults:
 

@@ -11,6 +11,16 @@ from tkinter import filedialog, messagebox, ttk
 
 try:
     from .base import AnalyzerSettings, DEFAULT_SETTINGS
+    from .localization import (
+        LANGUAGE_LABELS,
+        MODE_LABELS,
+        MODE_VALUES,
+        PARAMETER_FIELDS,
+        STYLE_LABELS,
+        mode_key_for_label,
+        style_key_for_label,
+        translate,
+    )
     from .main import (
         VALID_MODES,
         VALID_KPS_STYLES,
@@ -22,6 +32,16 @@ try:
     )
 except ImportError:
     from base import AnalyzerSettings, DEFAULT_SETTINGS
+    from localization import (
+        LANGUAGE_LABELS,
+        MODE_LABELS,
+        MODE_VALUES,
+        PARAMETER_FIELDS,
+        STYLE_LABELS,
+        mode_key_for_label,
+        style_key_for_label,
+        translate,
+    )
     from main import (
         VALID_MODES,
         VALID_KPS_STYLES,
@@ -34,48 +54,56 @@ except ImportError:
 
 
 MODE_OPTIONS = {
-    "All (0-6)": None,
-    "0 - Press duration distribution": 0,
-    "1 - Release interval distribution": 1,
-    "2 - Press duration over time": 2,
-    "3 - Release interval over time": 3,
-    "4 - Rolling KPS": 4,
-    "5 - Zero time-delta frames": 5,
-    "6 - Smoothed press duration distribution": 6,
+    label: MODE_VALUES[key] for key, label in MODE_LABELS["en"].items()
 }
-
-PARAMETER_FIELDS = (
-    ("max_showtime", "Graph duration limit (ms)"),
-    ("kps_interval", "Rolling KPS window (ms)"),
-    ("check_interval", "Peak search radius (points)"),
-    ("dpi", "PNG resolution (DPI)"),
-    ("interval_criteria", "Early-period cutoff (ms)"),
-    ("error_criteria", "Smoothing fallback threshold"),
-    ("min_local_max_x", "Minimum peak position (ms)"),
-)
 
 
 def _selected_modes(mode_label):
     """Translate the GUI mode label into the analyzer's mode list."""
-    mode = MODE_OPTIONS[mode_label]
+    mode = MODE_VALUES[mode_key_for_label(mode_label)]
     return list(VALID_MODES) if mode is None else [mode]
 
 
-def _settings_from_mapping(values):
+def _settings_from_mapping(values, language="en"):
     """Build validated analyzer settings from persisted or edited GUI values."""
     defaults = asdict(DEFAULT_SETTINGS)
     parsed = {}
-    for name, _label in PARAMETER_FIELDS:
+    for name, label_key in PARAMETER_FIELDS:
+        label = translate(language, label_key)
         raw_value = values.get(name, defaults[name])
         if isinstance(raw_value, bool) or (
             isinstance(raw_value, float) and not raw_value.is_integer()
         ):
-            raise ValueError(f"{name} must be a whole number")
+            raise ValueError(translate(language, "parameter_whole_number", label=label))
         try:
             parsed[name] = int(raw_value)
         except (OverflowError, TypeError, ValueError) as exc:
-            raise ValueError(f"{name} must be a whole number") from exc
-    return AnalyzerSettings(**parsed)
+            raise ValueError(
+                translate(language, "parameter_whole_number", label=label)
+            ) from exc
+    try:
+        return AnalyzerSettings(**parsed)
+    except ValueError as exc:
+        error = str(exc)
+        for name, label_key in PARAMETER_FIELDS:
+            label = translate(language, label_key)
+            range_prefix = f"{name} must be between "
+            if error.startswith(range_prefix):
+                bounds = error[len(range_prefix):].split(" and ")
+                raise ValueError(
+                    translate(
+                        language,
+                        "parameter_range",
+                        label=label,
+                        minimum=bounds[0],
+                        maximum=bounds[1],
+                    )
+                ) from exc
+            if error == f"{name} must be an integer":
+                raise ValueError(
+                    translate(language, "parameter_whole_number", label=label)
+                ) from exc
+        raise
 
 
 class AnalyzerApp:
@@ -83,7 +111,6 @@ class AnalyzerApp:
 
     def __init__(self, root):
         self.root = root
-        self.root.title("VSRG Total Analyzer")
         self.root.minsize(720, 680)
         self.events = queue.Queue()
         self.replay_files = []
@@ -98,11 +125,24 @@ class AnalyzerApp:
         )
         settings = self._load_settings()
         self.settings_warning = settings.pop("_warning", None)
+        self.language_code = settings.get("language", "zh_TW")
+        if (
+            not isinstance(self.language_code, str)
+            or self.language_code not in LANGUAGE_LABELS
+        ):
+            self.language_code = "zh_TW"
+            self.settings_warning = translate("zh_TW", "language_invalid")
         try:
-            self.analysis_settings = _settings_from_mapping(settings)
+            self.analysis_settings = _settings_from_mapping(
+                settings, self.language_code
+            )
         except ValueError as exc:
             self.analysis_settings = DEFAULT_SETTINGS
-            warning = f"Saved analysis parameters are invalid; defaults were loaded: {exc}"
+            warning = translate(
+                self.language_code,
+                "settings_invalid_warning",
+                details=exc,
+            )
             self.settings_warning = (
                 f"{self.settings_warning}; {warning}"
                 if self.settings_warning
@@ -113,18 +153,27 @@ class AnalyzerApp:
             value=settings.get("input_dir", str(Path.cwd() / "osr files"))
         )
         self.output_dir = tk.StringVar(value=settings.get("output_dir", ""))
-        self.mode = tk.StringVar(value="All (0-6)")
-        self.realtime_style = tk.StringVar(value="both")
-        self.kps_style = tk.StringVar(value="both")
+        self.language_choice = tk.StringVar(value=LANGUAGE_LABELS[self.language_code])
+        self.mode = tk.StringVar(value=MODE_LABELS[self.language_code]["all"])
+        self.realtime_style = tk.StringVar(
+            value=STYLE_LABELS[self.language_code]["both"]
+        )
+        self.kps_style = tk.StringVar(value=STYLE_LABELS[self.language_code]["both"])
         self.include_summary = tk.BooleanVar(value=True)
-        self.status = tk.StringVar(value="Ready")
+        self.status = tk.StringVar(value=self._t("ready"))
 
+        self.root.title(self._t("window_title"))
         self._build_ui()
         if self.settings_warning:
-            self._append_log(f"Could not read saved settings: {self.settings_warning}")
+            self._append_log(
+                self._t("settings_read_warning", details=self.settings_warning)
+            )
         self._refresh_files()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(100, self._process_events)
+
+    def _t(self, key, **values):
+        return translate(self.language_code, key, **values)
 
     def _load_settings(self):
         try:
@@ -145,6 +194,7 @@ class AnalyzerApp:
                 {
                     "input_dir": self.input_dir.get(),
                     "output_dir": self.output_dir.get(),
+                    "language": self.language_code,
                     **asdict(self.analysis_settings),
                 },
                 settings_file,
@@ -158,24 +208,44 @@ class AnalyzerApp:
         frame.rowconfigure(3, weight=1)
         frame.rowconfigure(6, weight=1)
 
-        ttk.Label(frame, text="Replay input folder").grid(row=0, column=0, sticky="w", pady=5)
+        ttk.Label(frame, text=self._t("input_folder")).grid(
+            row=0, column=0, sticky="w", pady=5
+        )
         input_entry = ttk.Entry(frame, textvariable=self.input_dir)
         input_entry.grid(row=0, column=1, sticky="ew", padx=8, pady=5)
         input_entry.bind("<Return>", lambda _event: self._refresh_files())
-        ttk.Button(frame, text="Browse...", command=self._browse_input).grid(row=0, column=2)
+        ttk.Button(frame, text=self._t("browse"), command=self._browse_input).grid(
+            row=0, column=2
+        )
 
-        ttk.Label(frame, text="Output folder").grid(row=1, column=0, sticky="w", pady=5)
+        ttk.Label(frame, text=self._t("output_folder")).grid(
+            row=1, column=0, sticky="w", pady=5
+        )
         ttk.Entry(frame, textvariable=self.output_dir).grid(
             row=1, column=1, sticky="ew", padx=8, pady=5
         )
-        ttk.Button(frame, text="Browse...", command=self._browse_output).grid(row=1, column=2)
+        ttk.Button(frame, text=self._t("browse"), command=self._browse_output).grid(
+            row=1, column=2
+        )
         ttk.Label(
             frame,
-            text="Leave blank to use the default graph folders; summary CSV is saved beside the input files.",
+            text=self._t("output_hint"),
             wraplength=560,
         ).grid(row=2, column=1, sticky="w", padx=8, pady=(0, 8))
+        ttk.Label(frame, text=self._t("language")).grid(
+            row=2, column=0, sticky="w", pady=(0, 8)
+        )
+        self.language_combo = ttk.Combobox(
+            frame,
+            textvariable=self.language_choice,
+            values=tuple(LANGUAGE_LABELS.values()),
+            state="readonly",
+            width=14,
+        )
+        self.language_combo.grid(row=2, column=2, sticky="e", pady=(0, 8))
+        self.language_combo.bind("<<ComboboxSelected>>", self._change_language)
 
-        files_frame = ttk.LabelFrame(frame, text="Replay files (Ctrl/Shift to select multiple)")
+        files_frame = ttk.LabelFrame(frame, text=self._t("replay_files"))
         files_frame.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=8)
         files_frame.columnconfigure(0, weight=1)
         files_frame.rowconfigure(0, weight=1)
@@ -193,51 +263,63 @@ class AnalyzerApp:
         self.file_list.configure(yscrollcommand=files_scrollbar.set)
         file_actions = ttk.Frame(files_frame)
         file_actions.grid(row=0, column=2, sticky="ns", padx=8)
-        ttk.Button(file_actions, text="Refresh", command=self._refresh_files).pack(
+        ttk.Button(file_actions, text=self._t("refresh"), command=self._refresh_files).pack(
             fill="x", pady=(0, 4)
         )
-        ttk.Button(file_actions, text="Select all", command=self._select_all).pack(
+        ttk.Button(file_actions, text=self._t("select_all"), command=self._select_all).pack(
             fill="x", pady=4
         )
-        ttk.Button(file_actions, text="Clear", command=self._clear_selection).pack(
+        ttk.Button(file_actions, text=self._t("clear"), command=self._clear_selection).pack(
             fill="x", pady=4
         )
 
-        options = ttk.LabelFrame(frame, text="Analysis parameters", padding=10)
+        options = ttk.LabelFrame(frame, text=self._t("analysis_parameters"), padding=10)
         options.grid(row=4, column=0, columnspan=3, sticky="ew", pady=8)
         options.columnconfigure(1, weight=1)
 
-        ttk.Label(options, text="Mode").grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Label(options, text=self._t("mode")).grid(
+            row=0, column=0, sticky="w", pady=4
+        )
         ttk.Combobox(
             options,
             textvariable=self.mode,
-            values=tuple(MODE_OPTIONS),
+            values=tuple(MODE_LABELS[self.language_code].values()),
             state="readonly",
         ).grid(row=0, column=1, sticky="ew", padx=8, pady=4)
 
-        ttk.Label(options, text="Modes 2-3 chart style").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Label(options, text=self._t("realtime_style")).grid(
+            row=1, column=0, sticky="w", pady=4
+        )
         ttk.Combobox(
             options,
             textvariable=self.realtime_style,
-            values=VALID_REALTIME_STYLES,
+            values=tuple(
+                STYLE_LABELS[self.language_code][style]
+                for style in VALID_REALTIME_STYLES
+            ),
             state="readonly",
         ).grid(row=1, column=1, sticky="ew", padx=8, pady=4)
 
-        ttk.Label(options, text="Mode 4 chart style").grid(row=2, column=0, sticky="w", pady=4)
+        ttk.Label(options, text=self._t("kps_style")).grid(
+            row=2, column=0, sticky="w", pady=4
+        )
         ttk.Combobox(
             options,
             textvariable=self.kps_style,
-            values=VALID_KPS_STYLES,
+            values=tuple(
+                STYLE_LABELS[self.language_code][style]
+                for style in VALID_KPS_STYLES
+            ),
             state="readonly",
         ).grid(row=2, column=1, sticky="ew", padx=8, pady=4)
         ttk.Checkbutton(
             options,
-            text="Export per-lane summary CSV",
+            text=self._t("summary_csv"),
             variable=self.include_summary,
         ).grid(row=3, column=1, sticky="w", padx=8, pady=4)
         self.parameters_button = ttk.Button(
             options,
-            text="Configure numeric parameters...",
+            text=self._t("configure_parameters"),
             command=self._open_parameter_dialog,
         )
         self.parameters_button.grid(
@@ -246,19 +328,23 @@ class AnalyzerApp:
 
         actions = ttk.Frame(frame)
         actions.grid(row=5, column=0, columnspan=3, sticky="ew", pady=8)
-        self.run_button = ttk.Button(actions, text="Analyze", command=self._start_analysis)
+        self.run_button = ttk.Button(
+            actions, text=self._t("analyze"), command=self._start_analysis
+        )
         self.run_button.pack(side="left")
         self.cancel_button = ttk.Button(
-            actions, text="Cancel", command=self._cancel, state="disabled"
+            actions, text=self._t("cancel"), command=self._cancel, state="disabled"
         )
         self.cancel_button.pack(side="left", padx=(6, 0))
         self.compare_button = ttk.Button(
-            actions, text="Compare selected", command=self._start_comparison
+            actions, text=self._t("compare_selected"), command=self._start_comparison
         )
         self.compare_button.pack(side="left", padx=(6, 0))
-        ttk.Button(actions, text="Open output folder", command=self._open_output_folder).pack(
-            side="left", padx=(6, 0)
-        )
+        ttk.Button(
+            actions,
+            text=self._t("open_output"),
+            command=self._open_output_folder,
+        ).pack(side="left", padx=(6, 0))
         self.progress = ttk.Progressbar(actions, mode="determinate")
         self.progress.pack(side="left", fill="x", expand=True, padx=12)
         ttk.Label(actions, textvariable=self.status).pack(side="right")
@@ -270,13 +356,19 @@ class AnalyzerApp:
         self.log.configure(yscrollcommand=log_scrollbar.set)
 
     def _browse_input(self):
-        selected = filedialog.askdirectory(initialdir=self.input_dir.get() or Path.cwd())
+        selected = filedialog.askdirectory(
+            title=self._t("input_folder_dialog"),
+            initialdir=self.input_dir.get() or Path.cwd(),
+        )
         if selected:
             self.input_dir.set(selected)
             self._refresh_files()
 
     def _browse_output(self):
-        selected = filedialog.askdirectory(initialdir=self.output_dir.get() or Path.cwd())
+        selected = filedialog.askdirectory(
+            title=self._t("output_folder_dialog"),
+            initialdir=self.output_dir.get() or Path.cwd(),
+        )
         if selected:
             self.output_dir.set(selected)
 
@@ -286,7 +378,7 @@ class AnalyzerApp:
         self.replay_files = []
         self.file_list.delete(0, "end")
         if not input_path.is_dir():
-            self.status.set("Input folder not found")
+            self.status.set(self._t("input_not_found"))
             return
 
         self.replay_files = sorted(
@@ -301,9 +393,11 @@ class AnalyzerApp:
             self.file_list.insert("end", replay_path.name)
         if self.replay_files:
             self.file_list.selection_set(0, "end")
-            self.status.set(f"{len(self.replay_files)} replay(s) found")
+            self.status.set(
+                self._t("replays_found", count=len(self.replay_files))
+            )
         else:
-            self.status.set("No replay files found")
+            self.status.set(self._t("no_replays"))
 
     def _selected_replays(self):
         return [self.replay_files[index] for index in self.file_list.curselection()]
@@ -326,14 +420,48 @@ class AnalyzerApp:
         self.run_button.configure(state="disabled" if active else "normal")
         self.compare_button.configure(state="disabled" if active else "normal")
         self.parameters_button.configure(state="disabled" if active else "normal")
+        self.language_combo.configure(state="disabled" if active else "readonly")
         self.cancel_button.configure(state="normal" if active else "disabled")
+
+    def _change_language(self, _event=None):
+        language_code = next(
+            code
+            for code, label in LANGUAGE_LABELS.items()
+            if label == self.language_choice.get()
+        )
+        if language_code == self.language_code:
+            return
+
+        selected_paths = set(self._selected_replays())
+        previous_log = self.log.get("1.0", "end-1c")
+        selected_mode = mode_key_for_label(self.mode.get())
+        realtime_style = style_key_for_label(self.realtime_style.get())
+        kps_style = style_key_for_label(self.kps_style.get())
+
+        self.language_code = language_code
+        self.language_choice.set(LANGUAGE_LABELS[language_code])
+        self.root.title(self._t("window_title"))
+        self.mode.set(MODE_LABELS[language_code][selected_mode])
+        self.realtime_style.set(STYLE_LABELS[language_code][realtime_style])
+        self.kps_style.set(STYLE_LABELS[language_code][kps_style])
+
+        for child in self.root.winfo_children():
+            child.destroy()
+        self._build_ui()
+        self._refresh_files()
+        self.file_list.selection_clear(0, "end")
+        for index, replay_path in enumerate(self.replay_files):
+            if replay_path in selected_paths:
+                self.file_list.selection_set(index)
+        if previous_log:
+            self._append_log(previous_log)
 
     def _open_parameter_dialog(self):
         if self.worker_active:
             return
 
         dialog = tk.Toplevel(self.root)
-        dialog.title("Analysis parameters")
+        dialog.title(self._t("parameter_dialog"))
         dialog.transient(self.root)
         dialog.resizable(False, False)
         frame = ttk.Frame(dialog, padding=16)
@@ -341,8 +469,10 @@ class AnalyzerApp:
         variables = {}
         values = asdict(self.analysis_settings)
 
-        for row, (name, label) in enumerate(PARAMETER_FIELDS):
-            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
+        for row, (name, label_key) in enumerate(PARAMETER_FIELDS):
+            ttk.Label(frame, text=self._t(label_key)).grid(
+                row=row, column=0, sticky="w", pady=4
+            )
             variables[name] = tk.StringVar(value=str(values[name]))
             ttk.Entry(frame, textvariable=variables[name], width=12).grid(
                 row=row, column=1, sticky="ew", padx=(12, 0), pady=4
@@ -354,26 +484,33 @@ class AnalyzerApp:
         )
 
         def use_defaults():
-            for name, _label in PARAMETER_FIELDS:
+            for name, _label_key in PARAMETER_FIELDS:
                 variables[name].set(str(getattr(DEFAULT_SETTINGS, name)))
 
         def apply_settings():
             try:
                 selected_settings = _settings_from_mapping(
-                    {name: variable.get().strip() for name, variable in variables.items()}
+                    {name: variable.get().strip() for name, variable in variables.items()},
+                    self.language_code,
                 )
             except ValueError as exc:
-                messagebox.showerror("Invalid parameters", str(exc), parent=dialog)
+                messagebox.showerror(
+                    self._t("invalid_parameters"), str(exc), parent=dialog
+                )
                 return
             self.analysis_settings = selected_settings
-            self._append_log("Analysis parameters updated.")
+            self._append_log(self._t("parameter_updated"))
             dialog.destroy()
 
-        ttk.Button(actions, text="Use defaults", command=use_defaults).pack(side="left")
-        ttk.Button(actions, text="Cancel", command=dialog.destroy).pack(
+        ttk.Button(actions, text=self._t("use_defaults"), command=use_defaults).pack(
+            side="left"
+        )
+        ttk.Button(actions, text=self._t("cancel"), command=dialog.destroy).pack(
             side="right", padx=(8, 0)
         )
-        ttk.Button(actions, text="Apply", command=apply_settings).pack(side="right")
+        ttk.Button(actions, text=self._t("apply"), command=apply_settings).pack(
+            side="right"
+        )
         dialog.bind("<Return>", lambda _event: apply_settings())
         dialog.grab_set()
         dialog.focus_set()
@@ -385,10 +522,15 @@ class AnalyzerApp:
             self._refresh_files()
         selected_files = self._selected_replays()
         if not selected_files:
-            messagebox.showinfo("No replay selected", "Select one or more replay files first.")
+            messagebox.showinfo(
+                self._t("no_replay_selected_title"),
+                self._t("no_replay_selected"),
+            )
             return
 
         modes = _selected_modes(self.mode.get())
+        realtime_style = style_key_for_label(self.realtime_style.get())
+        kps_style = style_key_for_label(self.kps_style.get())
         output_dir = self.output_dir.get().strip() or None
         include_summary = self.include_summary.get()
         total_jobs = len(selected_files) * len(modes)
@@ -397,9 +539,13 @@ class AnalyzerApp:
         self.progress.configure(maximum=total_jobs, value=0)
         self._set_worker_state(True)
         self.cancel_event = threading.Event()
-        self.status.set("Analyzing...")
+        self.status.set(self._t("analyzing"))
         self._append_log(
-            f"Starting {len(selected_files)} replay(s) in {len(modes)} mode(s)"
+            self._t(
+                "analysis_started",
+                count=len(selected_files),
+                modes=len(modes),
+            )
         )
         threading.Thread(
             target=self._run_analysis,
@@ -408,8 +554,8 @@ class AnalyzerApp:
                 modes,
                 output_dir,
                 self.input_dir.get(),
-                self.realtime_style.get(),
-                self.kps_style.get(),
+                realtime_style,
+                kps_style,
                 include_summary,
                 self.analysis_settings,
                 self.cancel_event,
@@ -451,11 +597,21 @@ class AnalyzerApp:
                     )
                     succeeded += 1
                     self.events.put(("output", output_path))
-                    self.events.put(("log", f"Created: {output_path}"))
+                    self.events.put(
+                        ("log", self._t("created_file", path=output_path))
+                    )
                 except Exception as exc:
                     failures.append(f"{replay_path} (mode {mode}): {exc}")
                     self.events.put(
-                        ("log", f"Failed (mode {mode}): {replay_path}\n  {exc}")
+                        (
+                            "log",
+                            self._t(
+                                "failed_mode",
+                                mode=mode,
+                                path=replay_path,
+                                error=exc,
+                            ),
+                        )
                     )
                 completed += 1
                 self.events.put(("progress", completed))
@@ -472,7 +628,16 @@ class AnalyzerApp:
                     summary_rows.extend(rows)
                 except Exception as exc:
                     failures.append(f"{replay_path} (summary): {exc}")
-                    self.events.put(("log", f"Failed to summarize: {replay_path}\n  {exc}"))
+                    self.events.put(
+                        (
+                            "log",
+                            self._t(
+                                "failed_summary",
+                                path=replay_path,
+                                error=exc,
+                            ),
+                        )
+                    )
                 completed += 1
                 self.events.put(("progress", completed))
 
@@ -483,10 +648,14 @@ class AnalyzerApp:
                         summary_rows, summary_dir / "analysis_summary.csv"
                     )
                     self.events.put(("output", summary_path))
-                    self.events.put(("log", f"Created summary CSV: {summary_path}"))
+                    self.events.put(
+                        ("log", self._t("created_csv", path=summary_path))
+                    )
                 except Exception as exc:
                     failures.append(f"Summary CSV: {exc}")
-                    self.events.put(("log", f"Failed to write summary CSV: {exc}"))
+                    self.events.put(
+                        ("log", self._t("failed_csv", error=exc))
+                    )
 
         if cancel_event.is_set():
             cancelled = True
@@ -498,15 +667,18 @@ class AnalyzerApp:
         selected_files = self._selected_replays()
         if len(selected_files) < 2:
             messagebox.showinfo(
-                "Not enough replays", "Select at least two replays to compare."
+                self._t("not_enough_replays_title"),
+                self._t("not_enough_replays"),
             )
             return
 
         output_dir = self.output_dir.get().strip() or self.input_dir.get()
         self._set_worker_state(True)
         self.cancel_event = threading.Event()
-        self.status.set("Comparing...")
-        self._append_log(f"Comparing {len(selected_files)} replay(s)")
+        self.status.set(self._t("comparing"))
+        self._append_log(
+            self._t("comparison_started", count=len(selected_files))
+        )
         threading.Thread(
             target=self._run_comparison,
             args=(selected_files, output_dir, self.analysis_settings),
@@ -530,7 +702,7 @@ class AnalyzerApp:
     def _cancel(self):
         if self.cancel_event is not None:
             self.cancel_event.set()
-            self.status.set("Cancelling after current task...")
+            self.status.set(self._t("cancelling"))
 
     def _open_output_folder(self):
         if self.last_output_dir is not None:
@@ -540,12 +712,18 @@ class AnalyzerApp:
         else:
             output_path = Path.cwd()
         if not output_path.is_dir():
-            messagebox.showerror("Folder not found", f"Output folder not found:\n{output_path}")
+            messagebox.showerror(
+                self._t("folder_not_found_title"),
+                self._t("folder_not_found", path=output_path),
+            )
             return
         try:
             os.startfile(str(output_path))
         except (AttributeError, OSError) as exc:
-            messagebox.showerror("Could not open folder", str(exc))
+            messagebox.showerror(
+                self._t("open_folder_failed_title"),
+                self._t("open_folder_failed", error=exc),
+            )
 
     def _on_close(self):
         if self.cancel_event is not None:
@@ -553,7 +731,10 @@ class AnalyzerApp:
         try:
             self._save_settings()
         except OSError as exc:
-            messagebox.showerror("Could not save settings", str(exc))
+            messagebox.showerror(
+                self._t("save_settings_failed_title"),
+                self._t("save_settings_failed", error=exc),
+            )
         self.root.destroy()
 
     def _process_events(self):
@@ -569,31 +750,43 @@ class AnalyzerApp:
                 elif event == "analysis_done":
                     succeeded, failures, cancelled = payload
                     self._set_worker_state(False)
-                    status = "Cancelled" if cancelled else "Complete"
+                    status = self._t("cancelled" if cancelled else "complete")
                     self.status.set(status)
-                    summary = (
-                        f"{status}: {succeeded} analysis task(s) succeeded; "
-                        f"{len(failures)} failure(s)."
+                    summary = self._t(
+                        "analysis_result",
+                        status=status,
+                        success=succeeded,
+                        failures=len(failures),
                     )
                     self._append_log(summary)
                     if failures:
-                        messagebox.showwarning("Analysis finished", summary)
+                        messagebox.showwarning(
+                            self._t("analysis_finished_title"), summary
+                        )
                     elif not cancelled:
-                        messagebox.showinfo("Analysis finished", summary)
+                        messagebox.showinfo(
+                            self._t("analysis_finished_title"), summary
+                        )
                 elif event == "comparison_done":
                     output_path, error, cancelled = payload
                     self._set_worker_state(False)
                     if cancelled:
-                        self.status.set("Cancelled")
-                        self._append_log("Comparison cancelled.")
+                        self.status.set(self._t("cancelled"))
+                        self._append_log(self._t("comparison_cancelled"))
                     elif error:
-                        self.status.set("Comparison failed")
-                        self._append_log(f"Comparison failed: {error}")
-                        messagebox.showerror("Comparison failed", error)
+                        self.status.set(self._t("comparison_failed_status"))
+                        self._append_log(
+                            self._t("comparison_failed", error=error)
+                        )
+                        messagebox.showerror(
+                            self._t("comparison_failed_title"), error
+                        )
                     else:
                         self.last_output_dir = Path(output_path).parent
-                        self.status.set("Comparison complete")
-                        self._append_log(f"Created comparison: {output_path}")
+                        self.status.set(self._t("comparison_complete"))
+                        self._append_log(
+                            self._t("created_comparison", path=output_path)
+                        )
         except queue.Empty:
             pass
         self.root.after(100, self._process_events)

@@ -20,6 +20,13 @@ from base import (
 import graph as graph_module
 from graph import _format_mods, _sanitize_filename, zero_press_draw
 from gui import _selected_modes, _settings_from_mapping
+from localization import (
+    LANGUAGE_LABELS,
+    MODE_LABELS,
+    STYLE_LABELS,
+    TEXTS,
+    style_key_for_label,
+)
 import main as main_module
 from main import (
     VALID_MODES,
@@ -304,6 +311,16 @@ def test_zero_frame_graph_scatter_aggregates_same_timestamp(tmp_path, monkeypatc
 def test_gui_mode_selection():
     assert _selected_modes("All (0-6)") == list(VALID_MODES)
     assert _selected_modes("4 - Rolling KPS") == [4]
+    assert _selected_modes(MODE_LABELS["zh_TW"]["mode_4"]) == [4]
+    assert _selected_modes(MODE_LABELS["zh_CN"]["mode_5"]) == [5]
+    assert style_key_for_label(STYLE_LABELS["zh_TW"]["scatter"]) == "scatter"
+    assert set(LANGUAGE_LABELS) == {"zh_TW", "zh_CN", "en"}
+    assert set(TEXTS["zh_TW"]) == set(TEXTS["zh_CN"]) == set(TEXTS["en"])
+
+
+def test_parameter_validation_messages_follow_selected_language():
+    with np.testing.assert_raises_regex(ValueError, "DPI"):
+        _settings_from_mapping({"dpi": "10"}, "zh_TW")
 
 
 def test_summary_csv_and_replay_comparison(tmp_path, monkeypatch):
