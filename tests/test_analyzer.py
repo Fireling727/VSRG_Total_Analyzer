@@ -18,6 +18,7 @@ from base import (
 import graph as graph_module
 from graph import _format_mods, _sanitize_filename, zero_press_draw
 from gui import _selected_modes
+import main as main_module
 from main import (
     VALID_MODES,
     compare_replays,
@@ -249,7 +250,7 @@ def test_gui_mode_selection():
     assert _selected_modes("4 - Rolling KPS") == [4]
 
 
-def test_summary_csv_and_replay_comparison(tmp_path):
+def test_summary_csv_and_replay_comparison(tmp_path, monkeypatch):
     replay_dir = tmp_path / "replays"
     replay_dir.mkdir()
     first_replay = replay_dir / "first.osr"
@@ -261,6 +262,7 @@ def test_summary_csv_and_replay_comparison(tmp_path):
     assert beatmap_hash == "0" * 32
     assert len(rows) == 4
     assert rows[0]["press_count"] > 0
+    assert rows[0]["mods"] == int(Mod.NoMod)
     assert rows[0]["press_median_ms"] > 0
     assert rows[0]["press_p90_ms"] > 0
     assert rows[0]["press_mean_abs_dev_ms"] >= 0
@@ -275,6 +277,21 @@ def test_summary_csv_and_replay_comparison(tmp_path):
     comparison_path = compare_replays([first_replay, second_replay], tmp_path / "comparison")
     assert comparison_path.exists()
     assert comparison_path.stat().st_size > 0
+
+    captured = {}
+
+    def capture_comparison(series, beatmap_hash, output_dir):
+        captured["series"] = series
+        captured["beatmap_hash"] = beatmap_hash
+        return comparison_path
+
+    monkeypatch.setattr(main_module, "replay_comparison_draw", capture_comparison)
+    compare_replays([first_replay, second_replay], tmp_path / "comparison")
+    assert captured["beatmap_hash"] == "0" * 32
+    assert captured["series"][0]["player"] == "First"
+    assert captured["series"][0]["mods"] == int(Mod.NoMod)
+    assert captured["series"][0]["sample_counts"][0] > 0
+    assert len(captured["series"][0]["lane_medians"]) == 4
 
     cli_output = tmp_path / "cli-output"
     outputs = main(

@@ -32,7 +32,7 @@ The GUI lets you select one or more replay files, choose the analysis mode and c
 
 The summary CSV contains per-lane press/release sample counts, median press and release durations, 90th-percentile press duration, mean absolute deviation of press duration, and peak rolling KPS. It is saved in the selected output folder, or beside the input replays when no output folder is selected.
 
-**Compare selected** creates a chart of median press duration by lane for the selected replays. Files must have the same beatmap hash.
+**Compare selected** creates a chart of median press duration by lane for the selected replays. The legend identifies the player and mods; each point's `n` label is the number of press samples used for that lane's median. Files must have the same beatmap hash.
 
 ## Build a Windows executable
 

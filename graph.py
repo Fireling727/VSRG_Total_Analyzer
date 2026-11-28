@@ -358,9 +358,12 @@ def zero_press_draw(
     return output_path
 
 
-def replay_comparison_draw(replay_labels, lane_medians, beatmap_hash, output_dir=None):
-    """Compare median press durations per lane across replays."""
-    lane_count = max((len(values) for values in lane_medians), default=0)
+def replay_comparison_draw(replay_series, beatmap_hash, output_dir=None):
+    """Compare per-lane median press durations, labeling replay metadata and sample counts."""
+    lane_count = max(
+        (len(series["lane_medians"]) for series in replay_series),
+        default=0,
+    )
     if lane_count == 0:
         raise ValueError("Selected replays contain no press-duration samples")
 
@@ -370,15 +373,34 @@ def replay_comparison_draw(replay_labels, lane_medians, beatmap_hash, output_dir
 
     fig, ax = plt.subplots()
     lanes = list(range(1, lane_count + 1))
-    for label, values in zip(replay_labels, lane_medians):
-        ax.plot(lanes[:len(values)], values, marker="o", label=label)
+    labels = []
+    for series in replay_series:
+        mod_label = _format_mods(series["mods"]).replace("\n", "+")
+        labels.append(f"{series['player']} | {mod_label}")
+    duplicated_labels = {label for label in labels if labels.count(label) > 1}
+    for series, label in zip(replay_series, labels):
+        if label in duplicated_labels:
+            label = f"{label} | {series['file']}"
+        values = series["lane_medians"]
+        counts = series["sample_counts"]
+        line, = ax.plot(lanes[:len(values)], values, marker="o", label=label)
+        for lane, value, count in zip(lanes, values, counts):
+            if value is not None and count:
+                ax.annotate(
+                    f"n={count}",
+                    (lane, value),
+                    xytext=(3, 4),
+                    textcoords="offset points",
+                    fontsize=7,
+                    color=line.get_color(),
+                )
 
     ax.set_xticks(lanes)
     ax.set_xlabel("key lane")
     ax.set_ylabel("median pressing duration (ms)")
     ax.set_title(f"Replay comparison\nBeatmap: {beatmap_hash[:12]}")
     ax.grid(True)
-    ax.legend(fontsize=9)
+    ax.legend(fontsize=8, title="Player | Mods")
     fig.tight_layout()
     fig.savefig(output_path, dpi=DPI)
     plt.close(fig)

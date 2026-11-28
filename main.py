@@ -59,6 +59,7 @@ VALID_KPS_STYLES = ("classic", "split", "both")
 SUMMARY_FIELDS = (
     "replay_file",
     "player",
+    "mods",
     "beatmap_hash",
     "lane",
     "press_count",
@@ -246,6 +247,7 @@ def summarize_replay(replay_path):
             {
                 "replay_file": Path(replay_path).name,
                 "player": info.username or "",
+                "mods": int(info.mods),
                 "beatmap_hash": str(info.beatmap_hash),
                 "lane": lane + 1,
                 "press_count": int(presses.size),
@@ -282,8 +284,7 @@ def compare_replays(replay_paths, output_dir=None, cancel_event=None):
     if len(replay_paths) < 2:
         raise ValueError("Select at least two replay files to compare")
 
-    replay_labels = []
-    lane_medians = []
+    replay_series = []
     beatmap_hash = None
     for replay_path in replay_paths:
         if cancel_event is not None and cancel_event.is_set():
@@ -293,16 +294,23 @@ def compare_replays(replay_paths, output_dir=None, cancel_event=None):
             beatmap_hash = replay_hash
         elif replay_hash != beatmap_hash:
             raise ValueError("Replay comparison requires files from the same beatmap")
+        if not rows:
+            raise ValueError(f"Replay contains no detected lanes: {replay_path}")
 
-        replay_labels.append(Path(replay_path).stem)
-        lane_medians.append(
-            [
+        replay_series.append(
+            {
+                "file": Path(replay_path).stem,
+                "player": rows[0]["player"] or Path(replay_path).stem,
+                "mods": rows[0]["mods"],
+                "lane_medians": [
                 row["press_median_ms"] if row["press_median_ms"] != "" else None
                 for row in rows
-            ]
+                ],
+                "sample_counts": [row["press_count"] for row in rows],
+            }
         )
 
-    return replay_comparison_draw(replay_labels, lane_medians, beatmap_hash, output_dir)
+    return replay_comparison_draw(replay_series, beatmap_hash, output_dir)
 
 
 def presssaver(
