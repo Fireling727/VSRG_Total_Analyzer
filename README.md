@@ -65,5 +65,5 @@ Modes:
 - `2`: Pressing duration over play time (s) — generates both classic line (`*.png`) and per-key scatter (`*_scatter.png`) by default
 - `3`: Release interval over play time (s) — generates both classic line (`*.png`) and per-key scatter (`*_scatter.png`) by default
 - `4`: Rolling KPS (keys per second) over play time (s) — generates both classic line (`*.png`) and per-key + total subplots (`*_split.png`) by default
-- `5`: Scatter plot of zero `time_delta` frame counts by play time (s)
+- `5`: Scatter plot of zero `time_delta` frame counts by play time (s), with total count, share of analyzed frames, and count per replay minute
 - `6`: Smoothed pressing duration distribution

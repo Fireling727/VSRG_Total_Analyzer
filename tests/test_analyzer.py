@@ -206,6 +206,7 @@ def test_zero_frame_graph_scatter_aggregates_same_timestamp(tmp_path, monkeypatc
     def capture_plot(fig, ax, *args, **kwargs):
         captured["offsets"] = ax.collections[0].get_offsets().tolist()
         captured["ylabel"] = ax.get_ylabel()
+        captured["summary"] = ax.texts[0].get_text()
         assert not ax.lines
         graph_module.plt.close(fig)
 
@@ -225,6 +226,22 @@ def test_zero_frame_graph_scatter_aggregates_same_timestamp(tmp_path, monkeypatc
     assert output_path.parent == tmp_path
     assert captured["offsets"] == [[1.0, 2.0]]
     assert captured["ylabel"] == "zero-delta frame count"
+    assert "Zero-delta frames: 2 / 3 (66.67%)" in captured["summary"]
+    assert "Rate: 60.00/min" in captured["summary"]
+
+    zero_press_draw(
+        "empty.osr",
+        0,
+        _make_mania_replay(),
+        1,
+        [],
+        [],
+        0.0,
+        5,
+        output_dir=tmp_path,
+    )
+    assert "(N/A)" in captured["summary"]
+    assert "Rate: N/A" in captured["summary"]
 
 
 def test_gui_mode_selection():

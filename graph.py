@@ -311,7 +311,7 @@ def kps_press_split_draw(
 def zero_press_draw(
     mapdir, keyc, info, corrector, x_results, y_results, maxtime, mode_1, totf="", output_dir=None
 ):
-    """Plot zero-delta frame counts per timestamp as a scatter chart."""
+    """Plot zero-delta frame counts and normalized summary metrics."""
     fig, ax = plt.subplots()
     counts_by_time = {}
     for playtime, is_zero in zip(x_results, y_results):
@@ -326,6 +326,32 @@ def zero_press_draw(
     ax.set_xlabel("play time(s)", fontsize=15)
     ax.set_ylabel("zero-delta frame count", fontsize=15)
     ax.set_ylim(0, max(zero_counts, default=1) * 1.1)
+
+    frame_count = len(y_results)
+    zero_frame_count = sum(1 for value in y_results if value == 1)
+    zero_frame_ratio = zero_frame_count / frame_count * 100 if frame_count else None
+    zero_frames_per_minute = (
+        zero_frame_count * 60 / float(maxtime) if float(maxtime) > 0 else None
+    )
+    ratio_text = f"{zero_frame_ratio:.2f}%" if zero_frame_ratio is not None else "N/A"
+    rate_text = (
+        f"{zero_frames_per_minute:.2f}/min"
+        if zero_frames_per_minute is not None
+        else "N/A"
+    )
+    ax.text(
+        0.99,
+        0.98,
+        (
+            f"Zero-delta frames: {zero_frame_count} / {frame_count} ({ratio_text})\n"
+            f"Rate: {rate_text} | Replay duration: {float(maxtime):.2f}s"
+        ),
+        transform=ax.transAxes,
+        va="top",
+        ha="right",
+        fontsize=9,
+        bbox={"facecolor": "white", "alpha": 0.8, "edgecolor": "none", "pad": 3},
+    )
 
     output_path = _build_output_path(mapdir, info, mode_1, output_dir=output_dir)
     _finalize_and_save(fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=False)
