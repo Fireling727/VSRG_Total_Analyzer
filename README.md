@@ -1,77 +1,79 @@
 # VSRG Total Analyzer
 
-osu!mania `.osr` Replay 分析與圖表工具
+English | [繁體中文](README.zh-TW.md)
 
-## 專案介紹
+osu!mania `.osr` replay analysis and charting tool.
 
-VSRG Total Analyzer 會讀取 osu!mania 的 `.osr` replay，分析逐幀按鍵輸入，並將按壓時間、放開間隔、KPS 等資料整理成圖表與 CSV 摘要。你可以用命令列批次分析，也可以使用桌面 GUI 選擇 replay、調整分析參數、比較同一張譜的多次遊玩結果。
+## About
 
-本工具呈現的是 replay 檔案所記錄的資料，不是硬體輸入延遲或遊戲判定精度的直接測量。尤其 Mode 5 的 `time_delta = 0` 只代表 replay 中存在零時間差記錄，不能單憑此結果判定遊戲卡頓或輸入延遲。
+VSRG Total Analyzer reads osu!mania `.osr` replay files, analyzes key inputs frame by frame, and visualizes press durations, release intervals, KPS, and other data in charts and CSV summaries. Use the command line for batch analysis, or the desktop GUI to select replays, adjust analysis settings, and compare multiple plays on the same beatmap.
 
-## 主要功能
+This tool reports data recorded in replay files; it does not directly measure hardware input latency or in-game judgment accuracy. In particular, Mode 5's `time_delta = 0` indicates only that zero-time-delta records exist in the replay. This alone cannot establish stuttering or input latency.
 
-- 提供七種 replay 分析模式，產生按壓/放開時間分布、時間序列、KPS 與零時間差記錄圖表。
-- GUI 支援繁體中文、簡體中文與英文；新設定預設使用繁體中文，語言選擇會保存至下次啟動。
-- GUI 可批次選取 `.osr`、取消後續分析工作、選擇輸出資料夾，以及調整圖表時間範圍、KPS 視窗、平滑參數和 PNG 解析度。
-- 匯出每條 lane 的按壓/放開統計 CSV。
-- 比較同一張 beatmap 的多個 replay，觀察各 lane 的按壓時間中位數差異。
+## Features
 
-## 安裝與執行
+- Seven replay analysis modes for press/release timing distributions, timelines, KPS, and zero-time-delta records.
+- GUI available in Traditional Chinese, Simplified Chinese, and English. New settings default to Traditional Chinese, and the language choice is saved for the next launch.
+- Batch-select `.osr` files, cancel pending analysis, choose an output folder, and adjust chart time range, KPS window, smoothing parameters, and PNG resolution in the GUI.
+- Export per-lane press/release summary statistics to CSV.
+- Compare multiple replays of the same beatmap by the median press duration for each lane.
 
-在 Windows PowerShell 建立環境並安裝套件：
+## Installation and Usage
+
+Create a Python environment and install dependencies in Windows PowerShell:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 命令列
+### Command Line
 
-將 `.osr` replay 放入 `osr files` 資料夾，執行：
+Place `.osr` replay files in the `osr files` folder, then run:
 
 ```powershell
 .\.venv\Scripts\python.exe main.py
 ```
 
-預設圖表會輸出至 `graph results <mode>` 資料夾。
+Charts are written to `graph results <mode>` by default.
 
-### 桌面 GUI
+### Desktop GUI
 
 ```powershell
 .\.venv\Scripts\python.exe gui.py
 ```
 
-GUI 可在上方的語言選單切換介面語言。使用「設定數值參數...」可調整以下項目；輸入值會驗證並與 GUI 的資料夾設定一併保存。
+Choose a UI language from the menu at the top of the GUI. Select **Configure numeric parameters...** to adjust the following values. Inputs are validated and saved along with the GUI folder settings.
 
-| 參數 | 預設值 | 用途 |
+| Parameter | Default | Description |
 | --- | ---: | --- |
-| 圖表時間上限 | 160 ms | 分布圖範圍及時間序列圖的按壓時間顯示上限 |
-| KPS 計算視窗 | 1000 ms | 滾動 KPS 使用的時間視窗 |
-| 峰值搜尋半徑 | 2 點 | 平滑處理時尋找局部峰值的範圍 |
-| PNG 解析度 | 300 DPI | 圖片輸出品質及檔案大小 |
-| 早期週期判定門檻 | 100 ms | 平滑處理的早期峰值判定參數 |
-| 平滑 fallback 門檻 | 20 | 決定是否改用備用平滑方式的門檻 |
-| 最小峰值位置 | 5 ms | 平滑處理時忽略過早出現的峰值 |
+| Chart time limit | 160 ms | Distribution range and maximum press duration shown in timeline charts |
+| KPS window | 1000 ms | Time window used for rolling KPS |
+| Peak search radius | 2 points | Range used to find local peaks during smoothing |
+| PNG resolution | 300 DPI | Image output quality and file size |
+| Early-cycle threshold | 100 ms | Early-peak threshold used during smoothing |
+| Smoothing fallback threshold | 20 | Threshold for switching to the fallback smoothing method |
+| Minimum peak position | 5 ms | Ignore peaks that occur too early during smoothing |
 
-### 摘要 CSV
+### Summary CSV
 
-GUI 預設會匯出每個 replay、每條 lane 的摘要，包含按壓/放開樣本數、按壓時間中位數與第 90 百分位數、按壓時間平均絕對偏差，以及最高滾動 KPS。CSV 會存入指定的輸出資料夾；若未指定，則存放在 replay 輸入資料夾旁。
+The GUI exports a summary for each replay and lane by default. It includes press/release sample counts, median and 90th-percentile press duration, mean absolute deviation of press duration, and maximum rolling KPS. CSV files are saved in the selected output folder; if no output folder is selected, they are saved next to the replay input folder.
 
-### Replay 比較
+### Replay Comparison
 
-在 GUI 選取至少兩個 replay 並按「比較所選 replay」，會產生各 lane 的按壓時間中位數比較圖。圖例包含玩家與 mods，資料點旁的 `n` 表示該 lane 用來計算中位數的按壓樣本數。只有 `beatmap_hash` 相同的 replay 才能比較。
+Select at least two replays in the GUI and click **Compare Selected Replays** to generate a per-lane comparison chart of median press durations. The legend includes player names and mods; `n` beside a data point indicates the number of press samples used to calculate the median for that lane. Replays can only be compared when they have the same `beatmap_hash`.
 
-## 分析模式
+## Analysis Modes
 
-- `0`：按壓時間分布（毫秒）。
-- `1`：放開間隔分布（毫秒）。
-- `2`：按壓時間隨遊玩時間變化；預設輸出折線圖與每條 lane 的散佈圖。
-- `3`：放開間隔隨遊玩時間變化；預設輸出折線圖與每條 lane 的散佈圖。
-- `4`：滾動 KPS（每秒按鍵數）隨遊玩時間變化；預設輸出折線圖與分 lane/總 KPS 圖。
-- `5`：依遊玩時間繪製零 `time_delta` 記錄數，並標示記錄總數、佔分析記錄的比例及每分鐘記錄數。這些數值不等同於卡頓或延遲證據。
-- `6`：平滑後的按壓時間分布。
+- `0`: Press-duration distribution (milliseconds).
+- `1`: Release-interval distribution (milliseconds).
+- `2`: Press duration over play time; outputs a line chart and per-lane scatter plots by default.
+- `3`: Release interval over play time; outputs a line chart and per-lane scatter plots by default.
+- `4`: Rolling KPS (keystrokes per second) over play time; outputs a line chart and per-lane/total KPS charts by default.
+- `5`: Number of zero-`time_delta` records over play time, with the total count, proportion of analyzed records, and records per minute. These values are not proof of stuttering or latency.
+- `6`: Distribution of smoothed press durations.
 
-## 命令列選項
+## Command-Line Options
 
 ```powershell
 .\.venv\Scripts\python.exe main.py --mode 0 --input-dir ".\osr files"
@@ -83,11 +85,11 @@ GUI 預設會匯出每個 replay、每條 lane 的摘要，包含按壓/放開�
 .\.venv\Scripts\python.exe main.py --mode 0 --compare-replays
 ```
 
-## 建置 Windows EXE
+## Build a Windows EXE
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 .\build_exe.bat
 ```
 
-EXE 會建立在 `dist\VSRG_Total_Analyzer.exe`。建置流程會一併複製應用程式所需的 `osrparse` 套件中繼資料。
+The executable is created at `dist\VSRG_Total_Analyzer.exe`. The build process also bundles the `osrparse` package metadata required by the application.
