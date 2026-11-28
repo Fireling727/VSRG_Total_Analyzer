@@ -1,0 +1,277 @@
+from datetime import datetime, timezone
+from pathlib import Path
+import matplotlib
+import numpy as np
+from osrparse import GameMode, KeyMania, Mod, Replay, ReplayEventMania
+
+matplotlib.use("Agg")
+
+from base import (
+    dt_ht_finder,
+    find_ind_key,
+    find_tot_key,
+    kth_smallest,
+    small_filter,
+    small_smoother_function,
+    tot_smoother_function,
+)
+import graph as graph_module
+from graph import _format_mods, _sanitize_filename, zero_press_draw
+from gui import _selected_modes
+from main import (
+    VALID_MODES,
+    compare_replays,
+    kps_analyze,
+    main,
+    press_analyze,
+    presssaver,
+    realtime_press_analyze,
+    summarize_replay,
+    zero_finder,
+    write_summary_csv,
+)
+
+
+def _make_mania_replay(mods=Mod.NoMod, username="Test:Player?", sparse_lane=False):
+    events = [
+        ReplayEventMania(0, KeyMania(0)),
+        ReplayEventMania(0, KeyMania(0)),
+        ReplayEventMania(0, KeyMania(0)),
+    ]
+    # Simulate 30 notes across 4K (or skipping lane 3 when sparse_lane=True)
+    for idx in range(30):
+        lane = (idx % 3) if sparse_lane else (idx % 4)
+        if sparse_lane and lane == 2:
+            lane = 3  # uses lanes 0, 1, 3 (bit 3) while skipping lane 2
+        key_flag = KeyMania(1 << lane)
+        events.append(ReplayEventMania(80, key_flag))
+        events.append(ReplayEventMania(25 + (idx % 5) * 5, KeyMania(0)))
+        if idx % 10 == 0:
+            events.append(ReplayEventMania(0, KeyMania(0)))
+
+    return Replay(
+        mode=GameMode.MANIA,
+        game_version=20220101,
+        beatmap_hash="0" * 32,
+        username=username,
+        replay_hash="1" * 32,
+        count_300=20,
+        count_100=5,
+        count_50=1,
+        count_geki=30,
+        count_katu=2,
+        count_miss=0,
+        score=987654,
+        max_combo=56,
+        perfect=False,
+        mods=mods,
+        life_bar_graph=None,
+        timestamp=datetime(2022, 2, 14, 12, 30, 0, tzinfo=timezone.utc),
+        replay_data=events,
+        replay_id=0,
+        rng_seed=None,
+    )
+
+
+def test_key_decoding_and_tot_key():
+    arr = find_ind_key(0b1011, keyc=4)
+    assert arr.tolist() == [1, 1, 0, 1]
+
+    # Higher bits than keyc should not raise IndexError
+    clipped = find_ind_key(0b10000, keyc=2)
+    assert clipped.tolist() == [0, 0]
+
+    replay = _make_mania_replay(sparse_lane=True)
+    assert find_tot_key(replay) == 4
+
+    empty_replay = _make_mania_replay()
+    empty_replay.replay_data = empty_replay.replay_data[:3]
+    assert find_tot_key(empty_replay) == 0
+
+
+def test_dt_ht_finder_and_mod_formatting():
+    assert dt_ht_finder(_make_mania_replay(Mod.NoMod)) == 1
+    assert dt_ht_finder(_make_mania_replay(Mod.DoubleTime)) == 2 / 3
+    assert dt_ht_finder(_make_mania_replay(Mod.Nightcore)) == 2 / 3
+    assert dt_ht_finder(_make_mania_replay(Mod.DoubleTime | Mod.Hidden)) == 2 / 3
+    assert dt_ht_finder(_make_mania_replay(Mod.HalfTime)) == 4 / 3
+
+    assert _format_mods(Mod.NoMod) == "NoMod"
+    formatted = _format_mods(Mod.Hidden | Mod.DoubleTime)
+    assert "Hidden" in formatted and "DoubleTime" in formatted
+
+
+def test_smoothers_and_helpers():
+    replay = _make_mania_replay()
+    x_res, y_res, corrector = press_analyze(replay, 4, 0)
+    assert len(x_res) == 4 and len(y_res) == 4
+
+    sx, sy = small_smoother_function(x_res, y_res, 4, corrector)
+    assert len(sx) == 4 and len(sy) == 4
+    assert all(len(x) == len(y) for x, y in zip(sx, sy))
+
+    tx, ty = tot_smoother_function(x_res, y_res, 4, corrector)
+    assert len(tx) == 4 and len(ty) == 4
+    assert all(len(x) == len(y) and len(x) > 0 for x, y in zip(tx, ty))
+
+    assert tot_smoother_function([], [], 0, 1) == ([], [])
+    assert kth_smallest([5, 1, 3, 2], 2) == 2
+    _, filtered = small_filter([0, 1, 2], [0, 5, -1])
+    assert filtered == [0, 1, 0]
+
+
+def test_analyzers_sparse_and_empty():
+    sparse = _make_mania_replay(mods=Mod.DoubleTime, sparse_lane=True)
+    keyc = find_tot_key(sparse)
+    assert keyc == 4
+
+    bx, by, corr = press_analyze(sparse, keyc, 0)
+    assert corr == 2 / 3
+    assert len(bx) == 4 and len(by) == 4
+    # Lane 2 (index 2) was unused, should still have a zeroed array
+    assert np.all(by[2] == 0)
+
+    rx, ry, corr, rmax = realtime_press_analyze(sparse, keyc, 2)
+    assert len(rx) == 4 and len(ry) == 4
+    assert len(rx[2]) == 0 and rmax > 0
+
+    kx, ky, corr, kmax = kps_analyze(sparse, keyc, 4)
+    assert len(ky) == 4
+    assert len(kx) == len(ky[0])
+    assert np.all(ky[2] == 0)
+    assert kmax > 0
+
+    zx, zy, corr, zmax = zero_finder(sparse, keyc, 5)
+    assert len(zx) == len(zy) and zmax > 0
+    assert 1 in zy
+
+    empty = _make_mania_replay()
+    empty.replay_data = []
+    assert zero_finder(empty, 0, 5) == ([], [], 1, 0.0)
+
+
+def test_end_to_end_all_modes_and_cli(tmp_path):
+    input_dir = tmp_path / "osr files"
+    input_dir.mkdir()
+    osr_path = input_dir / "test.beatmap.osr"
+    _make_mania_replay(mods=Mod.DoubleTime | Mod.Hidden, sparse_lane=True).write_path(osr_path)
+
+    for mode in VALID_MODES:
+        out_dir = tmp_path / f"graph results {mode}"
+        out_file = presssaver(str(osr_path), mode_1=mode, output_dir=out_dir)
+        assert out_file.exists()
+        assert out_file.stat().st_size > 0
+        if mode in (2, 3):
+            scatter_file = out_file.with_name(f"{out_file.stem}_scatter.png")
+            assert scatter_file.exists()
+            assert scatter_file.stat().st_size > 0
+        if mode == 4:
+            split_file = out_file.with_name(f"{out_file.stem}_split.png")
+            assert split_file.exists()
+            assert split_file.stat().st_size > 0
+
+    scatter_only = presssaver(
+        str(osr_path),
+        mode_1=3,
+        output_dir=tmp_path / "scatter_only",
+        realtime_style="scatter",
+    )
+    assert scatter_only.name.endswith("_scatter.png") and scatter_only.exists()
+
+    split_only = presssaver(
+        str(osr_path),
+        mode_1=4,
+        output_dir=tmp_path / "split_only",
+        kps_style="split",
+    )
+    assert split_only.name.endswith("_split.png") and split_only.exists()
+
+    cli_out = tmp_path / "cli_out"
+    generated = main(["--input-dir", str(input_dir), "--output-dir", str(cli_out), "--mode", "all"])
+    assert len(generated) == len(VALID_MODES)
+    assert all(Path(p).exists() for p in generated)
+
+    # Empty folder returns [] cleanly without raising
+    empty_dir = tmp_path / "empty"
+    assert main(["--input-dir", str(empty_dir), "--mode", "0"]) == []
+
+
+def test_filename_sanitization():
+    assert _sanitize_filename('bad:name/with*chars?.osr') == "bad_name_with_chars_.osr"
+
+
+def test_zero_frame_graph_scatter_aggregates_same_timestamp(tmp_path, monkeypatch):
+    captured = {}
+
+    def capture_plot(fig, ax, *args, **kwargs):
+        captured["offsets"] = ax.collections[0].get_offsets().tolist()
+        captured["ylabel"] = ax.get_ylabel()
+        assert not ax.lines
+        graph_module.plt.close(fig)
+
+    monkeypatch.setattr(graph_module, "_finalize_and_save", capture_plot)
+    output_path = zero_press_draw(
+        "sample.osr",
+        4,
+        _make_mania_replay(),
+        1,
+        [1.0, 1.0, 2.0],
+        [1, 1, 0],
+        2.0,
+        5,
+        output_dir=tmp_path,
+    )
+
+    assert output_path.parent == tmp_path
+    assert captured["offsets"] == [[1.0, 2.0]]
+    assert captured["ylabel"] == "zero-delta frame count"
+
+
+def test_gui_mode_selection():
+    assert _selected_modes("All (0-6)") == list(VALID_MODES)
+    assert _selected_modes("4 - Rolling KPS") == [4]
+
+
+def test_summary_csv_and_replay_comparison(tmp_path):
+    replay_dir = tmp_path / "replays"
+    replay_dir.mkdir()
+    first_replay = replay_dir / "first.osr"
+    second_replay = replay_dir / "second.osr"
+    _make_mania_replay(username="First").write_path(first_replay)
+    _make_mania_replay(username="Second").write_path(second_replay)
+
+    rows, beatmap_hash = summarize_replay(first_replay)
+    assert beatmap_hash == "0" * 32
+    assert len(rows) == 4
+    assert rows[0]["press_count"] > 0
+    assert rows[0]["press_median_ms"] > 0
+    assert rows[0]["press_p90_ms"] > 0
+    assert rows[0]["press_mean_abs_dev_ms"] >= 0
+    assert rows[0]["peak_kps"] > 0
+
+    csv_path = write_summary_csv(rows, tmp_path / "reports" / "summary.csv")
+    assert csv_path.exists()
+    csv_text = csv_path.read_text(encoding="utf-8-sig")
+    assert "press_mean_abs_dev_ms" in csv_text
+    assert "First" in csv_text
+
+    comparison_path = compare_replays([first_replay, second_replay], tmp_path / "comparison")
+    assert comparison_path.exists()
+    assert comparison_path.stat().st_size > 0
+
+    cli_output = tmp_path / "cli-output"
+    outputs = main(
+        [
+            "--input-dir",
+            str(replay_dir),
+            "--output-dir",
+            str(cli_output),
+            "--mode",
+            "0",
+            "--summary-csv",
+            "--compare-replays",
+        ]
+    )
+    assert len(outputs) == 4
+    assert all(Path(output).exists() for output in outputs)
+    assert (cli_output / "analysis_summary.csv").exists()

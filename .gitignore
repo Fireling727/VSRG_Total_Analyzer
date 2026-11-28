@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+*.spec
+osr files/
+graph results*/
+VSRT_Total_Analyzer_v0.1/
