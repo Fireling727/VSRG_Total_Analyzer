@@ -15,9 +15,7 @@ import osrparse
 
 try:
     from .base import (
-        CHECK_INTERVAL,
-        KPS_INTERVAL,
-        MAX_SHOWTIME,
+        resolve_settings,
         dt_ht_finder,
         find_ind_key,
         find_tot_key,
@@ -34,9 +32,7 @@ try:
     )
 except ImportError:
     from base import (
-        CHECK_INTERVAL,
-        KPS_INTERVAL,
-        MAX_SHOWTIME,
+        resolve_settings,
         dt_ht_finder,
         find_ind_key,
         find_tot_key,
@@ -106,14 +102,17 @@ def _collect_durations(info, keyc, release_mode=False, track_playtime=False):
     return pressset, whattimeset
 
 
-def press_analyze(info, keyc, mode_1):
+def press_analyze(info, keyc, mode_1, settings=None):
     """Analyze per-key press (mode 0) or release (mode 1) duration histograms."""
+    settings = resolve_settings(settings)
     corrector = dt_ht_finder(info)
     if keyc <= 0:
         return [], [], corrector
 
     pressset, _ = _collect_durations(info, keyc, release_mode=(mode_1 == 1), track_playtime=False)
-    min_bins = math.ceil((MAX_SHOWTIME + CHECK_INTERVAL) / corrector)
+    min_bins = math.ceil(
+        (settings.max_showtime + settings.check_interval) / corrector
+    )
 
     basetime = []
     presstime = []
@@ -159,8 +158,9 @@ def realtime_press_analyze(info, keyc, mode_1):
     return time_arrays, press_arrays, corrector, maxtime
 
 
-def kps_analyze(info, keyc, mode_1):
-    """Compute per-key rolling KPS over a 1-second real-time window."""
+def kps_analyze(info, keyc, mode_1, settings=None):
+    """Compute per-key rolling KPS over the configured real-time window."""
+    settings = resolve_settings(settings)
     corrector = dt_ht_finder(info)
     if keyc <= 0:
         return np.array([0.0]), [], corrector, 0.0
@@ -184,8 +184,8 @@ def kps_analyze(info, keyc, mode_1):
                 mintime_ms = min(mintime_ms, t_ms)
         onset = r_onset
 
-    # A 1-second real-time window corresponds to KPS_INTERVAL / corrector replay ms.
-    window_ms = max(1, round(KPS_INTERVAL / corrector))
+    # Convert the configured real-time window to replay-time milliseconds.
+    window_ms = max(1, round(settings.kps_interval / corrector))
     total_len = abs(mintime_ms) + maxtime_ms + window_ms + 1
     timeset_sec = (np.linspace(mintime_ms, maxtime_ms + window_ms, total_len) / 1000.0) * corrector
 
@@ -225,8 +225,9 @@ def zero_finder(info, keyc, mode_1):
     return timeset_sec, zeroset, corrector, maxtime_sec
 
 
-def summarize_replay(replay_path):
+def summarize_replay(replay_path, settings=None):
     """Return one performance-summary row per detected lane and its beatmap hash."""
+    settings = resolve_settings(settings)
     info = osrparse.Replay.from_path(replay_path)
     keyc = find_tot_key(info)
     if keyc <= 0:
@@ -235,7 +236,7 @@ def summarize_replay(replay_path):
     corrector = dt_ht_finder(info)
     press_durations, _ = _collect_durations(info, keyc)
     release_intervals, _ = _collect_durations(info, keyc, release_mode=True)
-    _, kps_by_lane, _, _ = kps_analyze(info, keyc, 4)
+    _, kps_by_lane, _, _ = kps_analyze(info, keyc, 4, settings)
 
     rows = []
     for lane in range(keyc):
@@ -279,8 +280,9 @@ def write_summary_csv(rows, output_path):
     return output_path
 
 
-def compare_replays(replay_paths, output_dir=None, cancel_event=None):
+def compare_replays(replay_paths, output_dir=None, cancel_event=None, settings=None):
     """Create a lane-by-lane median press-duration comparison for one beatmap."""
+    settings = resolve_settings(settings)
     if len(replay_paths) < 2:
         raise ValueError("Select at least two replay files to compare")
 
@@ -289,7 +291,7 @@ def compare_replays(replay_paths, output_dir=None, cancel_event=None):
     for replay_path in replay_paths:
         if cancel_event is not None and cancel_event.is_set():
             raise InterruptedError("Replay comparison was cancelled")
-        rows, replay_hash = summarize_replay(replay_path)
+        rows, replay_hash = summarize_replay(replay_path, settings)
         if beatmap_hash is None:
             beatmap_hash = replay_hash
         elif replay_hash != beatmap_hash:
@@ -303,20 +305,27 @@ def compare_replays(replay_paths, output_dir=None, cancel_event=None):
                 "player": rows[0]["player"] or Path(replay_path).stem,
                 "mods": rows[0]["mods"],
                 "lane_medians": [
-                row["press_median_ms"] if row["press_median_ms"] != "" else None
-                for row in rows
+                    row["press_median_ms"] if row["press_median_ms"] != "" else None
+                    for row in rows
                 ],
                 "sample_counts": [row["press_count"] for row in rows],
             }
         )
 
-    return replay_comparison_draw(replay_series, beatmap_hash, output_dir)
+    return replay_comparison_draw(replay_series, beatmap_hash, output_dir, settings)
 
 
 def presssaver(
-    mapdir, mode_1=0, was=None, output_dir=None, realtime_style="both", kps_style="both"
+    mapdir,
+    mode_1=0,
+    was=None,
+    output_dir=None,
+    realtime_style="both",
+    kps_style="both",
+    settings=None,
 ):
     """Analyze a single .osr replay file according to `mode_1` and save the graph."""
+    settings = resolve_settings(settings)
     if mode_1 not in VALID_MODES:
         raise ValueError(f"Invalid mode {mode_1}; expected one of {VALID_MODES}")
     if realtime_style not in VALID_REALTIME_STYLES:
@@ -333,12 +342,25 @@ def presssaver(
     totf = ""
 
     if mode_1 < 2:
-        x_results, y_results, corrector = press_analyze(info, keyc, mode_1)
+        x_results, y_results, corrector = press_analyze(
+            info, keyc, mode_1, settings
+        )
         return press_draw(
-            mapdir, keyc, info, corrector, x_results, y_results, mode_1, totf, output_dir=output_dir
+            mapdir,
+            keyc,
+            info,
+            corrector,
+            x_results,
+            y_results,
+            mode_1,
+            totf,
+            output_dir=output_dir,
+            settings=settings,
         )
     if mode_1 < 4:
-        x_results, y_results, corrector, maxtime = realtime_press_analyze(info, keyc, mode_1)
+        x_results, y_results, corrector, maxtime = realtime_press_analyze(
+            info, keyc, mode_1
+        )
         classic_path = None
         scatter_path = None
         if realtime_style in ("classic", "both"):
@@ -353,6 +375,7 @@ def presssaver(
                 mode_1,
                 totf,
                 output_dir=output_dir,
+                settings=settings,
             )
         if realtime_style in ("scatter", "both"):
             scatter_path = realtime_press_scatter_draw(
@@ -366,10 +389,13 @@ def presssaver(
                 mode_1,
                 totf,
                 output_dir=output_dir,
+                settings=settings,
             )
         return scatter_path if realtime_style == "scatter" else classic_path
     if mode_1 == 4:
-        x_results, y_results, corrector, maxtime = kps_analyze(info, keyc, mode_1)
+        x_results, y_results, corrector, maxtime = kps_analyze(
+            info, keyc, mode_1, settings
+        )
         classic_path = None
         split_path = None
         if kps_style in ("classic", "both"):
@@ -384,6 +410,7 @@ def presssaver(
                 mode_1,
                 totf,
                 output_dir=output_dir,
+                settings=settings,
             )
         if kps_style in ("split", "both"):
             split_path = kps_press_split_draw(
@@ -397,18 +424,38 @@ def presssaver(
                 mode_1,
                 totf,
                 output_dir=output_dir,
+                settings=settings,
             )
         return split_path if kps_style == "split" else classic_path
     if mode_1 == 5:
         x_results, y_results, corrector, maxtime = zero_finder(info, keyc, mode_1)
         return zero_press_draw(
-            mapdir, keyc, info, corrector, x_results, y_results, maxtime, mode_1, totf, output_dir=output_dir
+            mapdir,
+            keyc,
+            info,
+            corrector,
+            x_results,
+            y_results,
+            maxtime,
+            mode_1,
+            totf,
+            output_dir=output_dir,
+            settings=settings,
         )
 
-    x_results, y_results, corrector = press_analyze(info, keyc, 0)
-    x2, y2 = tot_smoother_function(x_results, y_results, keyc, corrector)
+    x_results, y_results, corrector = press_analyze(info, keyc, 0, settings)
+    x2, y2 = tot_smoother_function(x_results, y_results, keyc, corrector, settings)
     return press_draw(
-        mapdir, keyc, info, corrector, x2, y2, mode_1, totf, output_dir=output_dir
+        mapdir,
+        keyc,
+        info,
+        corrector,
+        x2,
+        y2,
+        mode_1,
+        totf,
+        output_dir=output_dir,
+        settings=settings,
     )
 
 

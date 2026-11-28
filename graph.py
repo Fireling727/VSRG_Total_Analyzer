@@ -12,9 +12,9 @@ from matplotlib import pyplot as plt
 from osrparse import Mod
 
 try:
-    from .base import DPI, MAX_SHOWTIME
+    from .base import resolve_settings
 except ImportError:
-    from base import DPI, MAX_SHOWTIME
+    from base import resolve_settings
 
 
 def _sanitize_filename(name):
@@ -68,8 +68,11 @@ def _build_output_path(
     return target_dir / filename
 
 
-def _finalize_and_save(fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True):
+def _finalize_and_save(
+    fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True, settings=None
+):
     """Apply shared formatting, annotations, layout, save PNG, and close figure."""
+    settings = resolve_settings(settings)
     ax.grid(True)
     ax.tick_params(labelsize=15)
     if show_legend and ax.get_legend_handles_labels()[0]:
@@ -79,18 +82,30 @@ def _finalize_and_save(fig, ax, mapdir, info, mode_1, totf, output_path, show_le
     subtitle = Path(mapdir).stem + (f"\n{totf}" if totf else "")
     fig.suptitle(subtitle, fontsize=6, ha="left", x=0.03, y=0.98)
     fig.tight_layout()
-    fig.savefig(output_path, dpi=DPI)
+    fig.savefig(output_path, dpi=settings.dpi)
     plt.close(fig)
 
 
-def press_draw(mapdir, keyc, info, corrector, x_results, y_results, mode_1, totf="", output_dir=None):
+def press_draw(
+    mapdir,
+    keyc,
+    info,
+    corrector,
+    x_results,
+    y_results,
+    mode_1,
+    totf="",
+    output_dir=None,
+    settings=None,
+):
     """Plot press or release duration count distributions per key."""
+    settings = resolve_settings(settings)
     fig, ax = plt.subplots()
     palette = _key_colors(keyc)
     for i in range(min(keyc, len(x_results), len(y_results))):
         ax.plot(x_results[i], y_results[i], label=f"key {i + 1}", color=palette[i])
 
-    ax.set_xlim(0, MAX_SHOWTIME)
+    ax.set_xlim(0, settings.max_showtime)
     ax.set_xlabel("pressing time(ms)", fontsize=15)
     ax.set_ylabel("count", fontsize=15)
 
@@ -102,21 +117,34 @@ def press_draw(mapdir, keyc, info, corrector, x_results, y_results, mode_1, totf
     output_path = _build_output_path(
         mapdir, info, mode_1, output_dir=output_dir, include_player_meta=True
     )
-    _finalize_and_save(fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True)
+    _finalize_and_save(
+        fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True, settings=settings
+    )
     return output_path
 
 
 def realtime_press_draw(
-    mapdir, keyc, info, corrector, x_results, y_results, maxtime, mode_1, totf="", output_dir=None
+    mapdir,
+    keyc,
+    info,
+    corrector,
+    x_results,
+    y_results,
+    maxtime,
+    mode_1,
+    totf="",
+    output_dir=None,
+    settings=None,
 ):
     """Plot per-key press or release duration over play time (seconds)."""
+    settings = resolve_settings(settings)
     fig, ax = plt.subplots()
     palette = _key_colors(keyc)
     for i in range(min(keyc, len(x_results), len(y_results))):
         ax.plot(x_results[i], y_results[i], label=f"key {i + 1}", color=palette[i])
 
     x_limit = max(float(maxtime), 1.0)
-    ax.set_ylim(0, MAX_SHOWTIME)
+    ax.set_ylim(0, settings.max_showtime)
     ax.set_xlim(0, x_limit)
     ax.set_xlabel("play time(s)", fontsize=15)
     ax.set_ylabel("pressing time(ms)", fontsize=15)
@@ -127,14 +155,27 @@ def realtime_press_draw(
     ax.text(0.99, 0.02, acc_text, transform=ax.transAxes, va="bottom", ha="right", fontsize=8)
 
     output_path = _build_output_path(mapdir, info, mode_1, output_dir=output_dir)
-    _finalize_and_save(fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True)
+    _finalize_and_save(
+        fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True, settings=settings
+    )
     return output_path
 
 
 def realtime_press_scatter_draw(
-    mapdir, keyc, info, corrector, x_results, y_results, maxtime, mode_1, totf="", output_dir=None
+    mapdir,
+    keyc,
+    info,
+    corrector,
+    x_results,
+    y_results,
+    maxtime,
+    mode_1,
+    totf="",
+    output_dir=None,
+    settings=None,
 ):
     """Plot per-key press or release duration as stacked scatter subplots over play time."""
+    settings = resolve_settings(settings)
     lane_count = min(keyc, len(x_results), len(y_results))
     nrows = max(1, lane_count)
     fig, axes = plt.subplots(
@@ -159,7 +200,7 @@ def realtime_press_scatter_draw(
             edgecolors="none",
             rasterized=True,
         )
-        ax.set_ylim(0, MAX_SHOWTIME)
+        ax.set_ylim(0, settings.max_showtime)
         ax.set_xlim(0, x_limit)
         ax.grid(True, alpha=0.4)
         ax.tick_params(labelsize=10)
@@ -175,7 +216,7 @@ def realtime_press_scatter_draw(
         )
 
     if lane_count == 0:
-        axes_list[0].set_ylim(0, MAX_SHOWTIME)
+        axes_list[0].set_ylim(0, settings.max_showtime)
         axes_list[0].set_xlim(0, x_limit)
         axes_list[0].grid(True, alpha=0.4)
 
@@ -198,15 +239,26 @@ def realtime_press_scatter_draw(
     output_path = _build_output_path(
         mapdir, info, mode_1, output_dir=output_dir, suffix="_scatter"
     )
-    fig.savefig(output_path, dpi=DPI)
+    fig.savefig(output_path, dpi=settings.dpi)
     plt.close(fig)
     return output_path
 
 
 def kps_press_draw(
-    mapdir, keyc, info, corrector, x_results, y_results, maxtime, mode_1, totf="", output_dir=None
+    mapdir,
+    keyc,
+    info,
+    corrector,
+    x_results,
+    y_results,
+    maxtime,
+    mode_1,
+    totf="",
+    output_dir=None,
+    settings=None,
 ):
     """Plot per-key KPS (keys per second) over play time (seconds)."""
+    settings = resolve_settings(settings)
     fig, ax = plt.subplots()
     palette = _key_colors(keyc)
     for i in range(min(keyc, len(y_results))):
@@ -217,14 +269,27 @@ def kps_press_draw(
     ax.set_ylabel("KPS (keys/s)", fontsize=15)
 
     output_path = _build_output_path(mapdir, info, mode_1, output_dir=output_dir)
-    _finalize_and_save(fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True)
+    _finalize_and_save(
+        fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True, settings=settings
+    )
     return output_path
 
 
 def kps_press_split_draw(
-    mapdir, keyc, info, corrector, x_results, y_results, maxtime, mode_1, totf="", output_dir=None
+    mapdir,
+    keyc,
+    info,
+    corrector,
+    x_results,
+    y_results,
+    maxtime,
+    mode_1,
+    totf="",
+    output_dir=None,
+    settings=None,
 ):
     """Plot per-key KPS and total KPS as stacked subplots over play time (seconds)."""
+    settings = resolve_settings(settings)
     lane_count = min(keyc, len(y_results))
     nrows = lane_count + 1 if lane_count > 0 else 1
     fig, axes = plt.subplots(
@@ -303,15 +368,26 @@ def kps_press_split_draw(
     output_path = _build_output_path(
         mapdir, info, mode_1, output_dir=output_dir, suffix="_split"
     )
-    fig.savefig(output_path, dpi=DPI)
+    fig.savefig(output_path, dpi=settings.dpi)
     plt.close(fig)
     return output_path
 
 
 def zero_press_draw(
-    mapdir, keyc, info, corrector, x_results, y_results, maxtime, mode_1, totf="", output_dir=None
+    mapdir,
+    keyc,
+    info,
+    corrector,
+    x_results,
+    y_results,
+    maxtime,
+    mode_1,
+    totf="",
+    output_dir=None,
+    settings=None,
 ):
     """Plot zero-delta frame counts and normalized summary metrics."""
+    settings = resolve_settings(settings)
     fig, ax = plt.subplots()
     counts_by_time = {}
     for playtime, is_zero in zip(x_results, y_results):
@@ -354,12 +430,15 @@ def zero_press_draw(
     )
 
     output_path = _build_output_path(mapdir, info, mode_1, output_dir=output_dir)
-    _finalize_and_save(fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=False)
+    _finalize_and_save(
+        fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=False, settings=settings
+    )
     return output_path
 
 
-def replay_comparison_draw(replay_series, beatmap_hash, output_dir=None):
+def replay_comparison_draw(replay_series, beatmap_hash, output_dir=None, settings=None):
     """Compare per-lane median press durations, labeling replay metadata and sample counts."""
+    settings = resolve_settings(settings)
     lane_count = max(
         (len(series["lane_medians"]) for series in replay_series),
         default=0,
@@ -402,6 +481,6 @@ def replay_comparison_draw(replay_series, beatmap_hash, output_dir=None):
     ax.grid(True)
     ax.legend(fontsize=8, title="Player | Mods")
     fig.tight_layout()
-    fig.savefig(output_path, dpi=DPI)
+    fig.savefig(output_path, dpi=settings.dpi)
     plt.close(fig)
     return output_path

@@ -2,6 +2,7 @@
 
 import json
 import os
+from dataclasses import asdict
 from pathlib import Path
 import queue
 import threading
@@ -9,6 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 try:
+    from .base import AnalyzerSettings, DEFAULT_SETTINGS
     from .main import (
         VALID_MODES,
         VALID_KPS_STYLES,
@@ -19,6 +21,7 @@ try:
         write_summary_csv,
     )
 except ImportError:
+    from base import AnalyzerSettings, DEFAULT_SETTINGS
     from main import (
         VALID_MODES,
         VALID_KPS_STYLES,
@@ -41,11 +44,38 @@ MODE_OPTIONS = {
     "6 - Smoothed press duration distribution": 6,
 }
 
+PARAMETER_FIELDS = (
+    ("max_showtime", "Graph duration limit (ms)"),
+    ("kps_interval", "Rolling KPS window (ms)"),
+    ("check_interval", "Peak search radius (points)"),
+    ("dpi", "PNG resolution (DPI)"),
+    ("interval_criteria", "Early-period cutoff (ms)"),
+    ("error_criteria", "Smoothing fallback threshold"),
+    ("min_local_max_x", "Minimum peak position (ms)"),
+)
+
 
 def _selected_modes(mode_label):
     """Translate the GUI mode label into the analyzer's mode list."""
     mode = MODE_OPTIONS[mode_label]
     return list(VALID_MODES) if mode is None else [mode]
+
+
+def _settings_from_mapping(values):
+    """Build validated analyzer settings from persisted or edited GUI values."""
+    defaults = asdict(DEFAULT_SETTINGS)
+    parsed = {}
+    for name, _label in PARAMETER_FIELDS:
+        raw_value = values.get(name, defaults[name])
+        if isinstance(raw_value, bool) or (
+            isinstance(raw_value, float) and not raw_value.is_integer()
+        ):
+            raise ValueError(f"{name} must be a whole number")
+        try:
+            parsed[name] = int(raw_value)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError(f"{name} must be a whole number") from exc
+    return AnalyzerSettings(**parsed)
 
 
 class AnalyzerApp:
@@ -68,6 +98,16 @@ class AnalyzerApp:
         )
         settings = self._load_settings()
         self.settings_warning = settings.pop("_warning", None)
+        try:
+            self.analysis_settings = _settings_from_mapping(settings)
+        except ValueError as exc:
+            self.analysis_settings = DEFAULT_SETTINGS
+            warning = f"Saved analysis parameters are invalid; defaults were loaded: {exc}"
+            self.settings_warning = (
+                f"{self.settings_warning}; {warning}"
+                if self.settings_warning
+                else warning
+            )
 
         self.input_dir = tk.StringVar(
             value=settings.get("input_dir", str(Path.cwd() / "osr files"))
@@ -102,7 +142,11 @@ class AnalyzerApp:
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
         with self.settings_path.open("w", encoding="utf-8") as settings_file:
             json.dump(
-                {"input_dir": self.input_dir.get(), "output_dir": self.output_dir.get()},
+                {
+                    "input_dir": self.input_dir.get(),
+                    "output_dir": self.output_dir.get(),
+                    **asdict(self.analysis_settings),
+                },
                 settings_file,
                 indent=2,
             )
@@ -191,6 +235,14 @@ class AnalyzerApp:
             text="Export per-lane summary CSV",
             variable=self.include_summary,
         ).grid(row=3, column=1, sticky="w", padx=8, pady=4)
+        self.parameters_button = ttk.Button(
+            options,
+            text="Configure numeric parameters...",
+            command=self._open_parameter_dialog,
+        )
+        self.parameters_button.grid(
+            row=4, column=0, columnspan=2, sticky="ew", pady=(8, 2)
+        )
 
         actions = ttk.Frame(frame)
         actions.grid(row=5, column=0, columnspan=3, sticky="ew", pady=8)
@@ -273,7 +325,58 @@ class AnalyzerApp:
         self.worker_active = active
         self.run_button.configure(state="disabled" if active else "normal")
         self.compare_button.configure(state="disabled" if active else "normal")
+        self.parameters_button.configure(state="disabled" if active else "normal")
         self.cancel_button.configure(state="normal" if active else "disabled")
+
+    def _open_parameter_dialog(self):
+        if self.worker_active:
+            return
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Analysis parameters")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        frame = ttk.Frame(dialog, padding=16)
+        frame.grid(sticky="nsew")
+        variables = {}
+        values = asdict(self.analysis_settings)
+
+        for row, (name, label) in enumerate(PARAMETER_FIELDS):
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
+            variables[name] = tk.StringVar(value=str(values[name]))
+            ttk.Entry(frame, textvariable=variables[name], width=12).grid(
+                row=row, column=1, sticky="ew", padx=(12, 0), pady=4
+            )
+
+        actions = ttk.Frame(frame)
+        actions.grid(
+            row=len(PARAMETER_FIELDS), column=0, columnspan=2, sticky="ew", pady=(12, 0)
+        )
+
+        def use_defaults():
+            for name, _label in PARAMETER_FIELDS:
+                variables[name].set(str(getattr(DEFAULT_SETTINGS, name)))
+
+        def apply_settings():
+            try:
+                selected_settings = _settings_from_mapping(
+                    {name: variable.get().strip() for name, variable in variables.items()}
+                )
+            except ValueError as exc:
+                messagebox.showerror("Invalid parameters", str(exc), parent=dialog)
+                return
+            self.analysis_settings = selected_settings
+            self._append_log("Analysis parameters updated.")
+            dialog.destroy()
+
+        ttk.Button(actions, text="Use defaults", command=use_defaults).pack(side="left")
+        ttk.Button(actions, text="Cancel", command=dialog.destroy).pack(
+            side="right", padx=(8, 0)
+        )
+        ttk.Button(actions, text="Apply", command=apply_settings).pack(side="right")
+        dialog.bind("<Return>", lambda _event: apply_settings())
+        dialog.grab_set()
+        dialog.focus_set()
 
     def _start_analysis(self):
         if self.worker_active:
@@ -308,6 +411,7 @@ class AnalyzerApp:
                 self.realtime_style.get(),
                 self.kps_style.get(),
                 include_summary,
+                self.analysis_settings,
                 self.cancel_event,
             ),
             daemon=True,
@@ -322,6 +426,7 @@ class AnalyzerApp:
         realtime_style,
         kps_style,
         include_summary,
+        settings,
         cancel_event,
     ):
         completed = 0
@@ -342,6 +447,7 @@ class AnalyzerApp:
                         output_dir=output_dir,
                         realtime_style=realtime_style,
                         kps_style=kps_style,
+                        settings=settings,
                     )
                     succeeded += 1
                     self.events.put(("output", output_path))
@@ -362,7 +468,7 @@ class AnalyzerApp:
                     cancelled = True
                     break
                 try:
-                    rows, _ = summarize_replay(replay_path)
+                    rows, _ = summarize_replay(replay_path, settings)
                     summary_rows.extend(rows)
                 except Exception as exc:
                     failures.append(f"{replay_path} (summary): {exc}")
@@ -403,14 +509,17 @@ class AnalyzerApp:
         self._append_log(f"Comparing {len(selected_files)} replay(s)")
         threading.Thread(
             target=self._run_comparison,
-            args=(selected_files, output_dir),
+            args=(selected_files, output_dir, self.analysis_settings),
             daemon=True,
         ).start()
 
-    def _run_comparison(self, replay_files, output_dir):
+    def _run_comparison(self, replay_files, output_dir, settings):
         try:
             output_path = compare_replays(
-                replay_files, output_dir=output_dir, cancel_event=self.cancel_event
+                replay_files,
+                output_dir=output_dir,
+                cancel_event=self.cancel_event,
+                settings=settings,
             )
             self.events.put(("comparison_done", (output_path, None, False)))
         except InterruptedError:

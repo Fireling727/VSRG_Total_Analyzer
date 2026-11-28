@@ -7,6 +7,8 @@ from osrparse import GameMode, KeyMania, Mod, Replay, ReplayEventMania
 matplotlib.use("Agg")
 
 from base import (
+    AnalyzerSettings,
+    DEFAULT_SETTINGS,
     dt_ht_finder,
     find_ind_key,
     find_tot_key,
@@ -17,7 +19,7 @@ from base import (
 )
 import graph as graph_module
 from graph import _format_mods, _sanitize_filename, zero_press_draw
-from gui import _selected_modes
+from gui import _selected_modes, _settings_from_mapping
 import main as main_module
 from main import (
     VALID_MODES,
@@ -102,6 +104,47 @@ def test_dt_ht_finder_and_mod_formatting():
     assert "Hidden" in formatted and "DoubleTime" in formatted
 
 
+def test_configurable_analysis_settings_are_validated_and_applied():
+    settings = _settings_from_mapping(
+        {"max_showtime": "240", "kps_interval": "500", "dpi": "150"}
+    )
+    assert settings.max_showtime == 240
+    assert settings.kps_interval == 500
+    assert settings.dpi == 150
+    assert settings.check_interval == DEFAULT_SETTINGS.check_interval
+
+    with np.testing.assert_raises_regex(ValueError, "dpi must be between"):
+        AnalyzerSettings(dpi=10)
+    with np.testing.assert_raises_regex(ValueError, "whole number"):
+        _settings_from_mapping({"max_showtime": "invalid"})
+
+
+def test_custom_graph_parameters_reach_plotters(tmp_path, monkeypatch):
+    replay = _make_mania_replay()
+    x_results, y_results, corrector = press_analyze(replay, 4, 0)
+    captured = {}
+
+    def capture_plot(fig, ax, *args, **kwargs):
+        captured["xlim"] = ax.get_xlim()
+        captured["dpi"] = kwargs["settings"].dpi
+        graph_module.plt.close(fig)
+
+    monkeypatch.setattr(graph_module, "_finalize_and_save", capture_plot)
+    graph_module.press_draw(
+        "sample.osr",
+        4,
+        replay,
+        corrector,
+        x_results,
+        y_results,
+        0,
+        output_dir=tmp_path,
+        settings=AnalyzerSettings(max_showtime=240, dpi=150),
+    )
+    assert captured["xlim"] == (0.0, 240.0)
+    assert captured["dpi"] == 150
+
+
 def test_smoothers_and_helpers():
     replay = _make_mania_replay()
     x_res, y_res, corrector = press_analyze(replay, 4, 0)
@@ -119,6 +162,19 @@ def test_smoothers_and_helpers():
     assert kth_smallest([5, 1, 3, 2], 2) == 2
     _, filtered = small_filter([0, 1, 2], [0, 5, -1])
     assert filtered == [0, 1, 0]
+
+
+def test_custom_showtime_and_kps_window_reach_analyzers():
+    replay = _make_mania_replay()
+    custom = AnalyzerSettings(max_showtime=240, kps_interval=500)
+
+    default_x, _, _ = press_analyze(replay, 4, 0)
+    custom_x, _, _ = press_analyze(replay, 4, 0, custom)
+    assert len(custom_x[0]) > len(default_x[0])
+
+    default_kps_x, _, _, _ = kps_analyze(replay, 4, 4)
+    custom_kps_x, _, _, _ = kps_analyze(replay, 4, 4, custom)
+    assert len(default_kps_x) - len(custom_kps_x) == 500
 
 
 def test_analyzers_sparse_and_empty():
@@ -280,9 +336,10 @@ def test_summary_csv_and_replay_comparison(tmp_path, monkeypatch):
 
     captured = {}
 
-    def capture_comparison(series, beatmap_hash, output_dir):
+    def capture_comparison(series, beatmap_hash, output_dir, settings):
         captured["series"] = series
         captured["beatmap_hash"] = beatmap_hash
+        captured["settings"] = settings
         return comparison_path
 
     monkeypatch.setattr(main_module, "replay_comparison_draw", capture_comparison)
@@ -292,6 +349,7 @@ def test_summary_csv_and_replay_comparison(tmp_path, monkeypatch):
     assert captured["series"][0]["mods"] == int(Mod.NoMod)
     assert captured["series"][0]["sample_counts"][0] > 0
     assert len(captured["series"][0]["lane_medians"]) == 4
+    assert captured["settings"] == DEFAULT_SETTINGS
 
     cli_output = tmp_path / "cli-output"
     outputs = main(

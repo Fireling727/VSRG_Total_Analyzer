@@ -28,7 +28,19 @@ Run the graphical interface:
 python gui.py
 ```
 
-The GUI lets you select one or more replay files, choose the analysis mode and chart styles, and cancel between analysis tasks. It remembers the last input and output folders. Summary CSV export is enabled by default; comparison requires at least two replays of the same beatmap. Use **Open output folder** to view the most recently generated report.
+The GUI lets you select one or more replay files, choose the analysis mode and chart styles, and cancel between analysis tasks. **Configure numeric parameters...** opens controls for the graph duration limit, rolling KPS window, smoothing thresholds, and PNG resolution. Values are validated and saved with the input/output folder preferences. It remembers the last input and output folders. Summary CSV export is enabled by default; comparison requires at least two replays of the same beatmap. Use **Open output folder** to view the most recently generated report.
+
+Numeric parameter defaults:
+
+| Parameter | Default | Effect |
+| --- | ---: | --- |
+| Graph duration limit | 160 ms | Histogram range and maximum displayed press duration |
+| Rolling KPS window | 1000 ms | Time window used for KPS calculation |
+| Peak search radius | 2 points | Local-peak range used by smoothing |
+| PNG resolution | 300 DPI | Export image quality and file size |
+| Early-period cutoff | 100 ms | Smoothing's early peak handling threshold |
+| Smoothing fallback threshold | 20 | Threshold for switching smoothing fallback behavior |
+| Minimum peak position | 5 ms | Ignore peaks earlier than this position during smoothing |
 
 The summary CSV contains per-lane press/release sample counts, median press and release durations, 90th-percentile press duration, mean absolute deviation of press duration, and peak rolling KPS. It is saved in the selected output folder, or beside the input replays when no output folder is selected.
 
