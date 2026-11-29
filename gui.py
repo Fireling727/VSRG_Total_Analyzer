@@ -30,6 +30,7 @@ try:
         summarize_replay,
         write_summary_csv,
     )
+    from .output_paths import create_analysis_run_dir, create_replay_output_dirs
 except ImportError:
     from base import AnalyzerSettings, DEFAULT_SETTINGS
     from localization import (
@@ -51,6 +52,7 @@ except ImportError:
         summarize_replay,
         write_summary_csv,
     )
+    from output_paths import create_analysis_run_dir, create_replay_output_dirs
 
 
 MODE_OPTIONS = {
@@ -531,7 +533,16 @@ class AnalyzerApp:
         modes = _selected_modes(self.mode.get())
         realtime_style = style_key_for_label(self.realtime_style.get())
         kps_style = style_key_for_label(self.kps_style.get())
-        output_dir = self.output_dir.get().strip() or None
+        output_parent = self.output_dir.get().strip() or None
+        try:
+            run_dir = create_analysis_run_dir(output_parent)
+            replay_output_dirs = create_replay_output_dirs(run_dir, selected_files)
+        except OSError as exc:
+            messagebox.showerror(
+                self._t("output_setup_failed_title"),
+                self._t("output_setup_failed", error=exc),
+            )
+            return
         include_summary = self.include_summary.get()
         total_jobs = len(selected_files) * len(modes)
         if include_summary:
@@ -552,8 +563,8 @@ class AnalyzerApp:
             args=(
                 selected_files,
                 modes,
-                output_dir,
-                self.input_dir.get(),
+                run_dir,
+                replay_output_dirs,
                 realtime_style,
                 kps_style,
                 include_summary,
@@ -567,8 +578,8 @@ class AnalyzerApp:
         self,
         replay_files,
         modes,
-        output_dir,
-        input_dir,
+        run_dir,
+        replay_output_dirs,
         realtime_style,
         kps_style,
         include_summary,
@@ -581,7 +592,7 @@ class AnalyzerApp:
         summary_rows = []
         cancelled = False
 
-        for replay_path in replay_files:
+        for replay_path, replay_output_dir in zip(replay_files, replay_output_dirs):
             for mode in modes:
                 if cancel_event.is_set():
                     cancelled = True
@@ -590,7 +601,7 @@ class AnalyzerApp:
                     output_path = presssaver(
                         replay_path,
                         mode_1=mode,
-                        output_dir=output_dir,
+                        output_dir=replay_output_dir,
                         realtime_style=realtime_style,
                         kps_style=kps_style,
                         settings=settings,
@@ -642,10 +653,9 @@ class AnalyzerApp:
                 self.events.put(("progress", completed))
 
             if not cancelled:
-                summary_dir = Path(output_dir) if output_dir else Path(input_dir)
                 try:
                     summary_path = write_summary_csv(
-                        summary_rows, summary_dir / "analysis_summary.csv"
+                        summary_rows, Path(run_dir) / "analysis_summary.csv"
                     )
                     self.events.put(("output", summary_path))
                     self.events.put(
@@ -672,7 +682,15 @@ class AnalyzerApp:
             )
             return
 
-        output_dir = self.output_dir.get().strip() or self.input_dir.get()
+        output_parent = self.output_dir.get().strip() or None
+        try:
+            run_dir = create_analysis_run_dir(output_parent)
+        except OSError as exc:
+            messagebox.showerror(
+                self._t("output_setup_failed_title"),
+                self._t("output_setup_failed", error=exc),
+            )
+            return
         self._set_worker_state(True)
         self.cancel_event = threading.Event()
         self.status.set(self._t("comparing"))
@@ -681,7 +699,7 @@ class AnalyzerApp:
         )
         threading.Thread(
             target=self._run_comparison,
-            args=(selected_files, output_dir, self.analysis_settings),
+            args=(selected_files, run_dir, self.analysis_settings),
             daemon=True,
         ).start()
 

@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Matplotlib visualization helpers for osu!mania replay analysis."""
 
-import re
 from pathlib import Path
 import matplotlib
 
@@ -13,14 +12,18 @@ from osrparse import Mod
 
 try:
     from .base import resolve_settings
+    from .output_paths import (
+        create_analysis_run_dir,
+        numbered_graph_path,
+        sanitize_output_name as _sanitize_filename,
+    )
 except ImportError:
     from base import resolve_settings
-
-
-def _sanitize_filename(name):
-    """Replace characters invalid in Windows filenames with safe alternatives."""
-    cleaned = re.sub(r'[<>:"/\\|?*]', "_", str(name))
-    return cleaned.strip().rstrip(".") or "unknown"
+    from output_paths import (
+        create_analysis_run_dir,
+        numbered_graph_path,
+        sanitize_output_name as _sanitize_filename,
+    )
 
 
 def _format_mods(raw_mods):
@@ -52,20 +55,10 @@ def _key_colors(keyc, value=1.0):
     return palette
 
 
-def _build_output_path(
-    mapdir, info, mode_1, output_dir=None, include_player_meta=False, suffix=""
-):
+def _build_output_path(mapdir, output_dir=None):
     """Build and ensure the output PNG path for a replay graph."""
-    target_dir = Path(output_dir) if output_dir is not None else Path(f"graph results {mode_1}")
-    target_dir.mkdir(parents=True, exist_ok=True)
-    stem = _sanitize_filename(Path(mapdir).stem.replace(".", ","))
-    if include_player_meta:
-        user = _sanitize_filename(info.username or "player")
-        ts = _sanitize_filename(str(info.timestamp).replace(":", ";").replace(".", ";"))
-        filename = f"{user}_{ts}_{stem}{suffix}.png"
-    else:
-        filename = f"{stem}{suffix}.png"
-    return target_dir / filename
+    target_dir = Path(output_dir) if output_dir is not None else create_analysis_run_dir()
+    return numbered_graph_path(target_dir, Path(mapdir).stem)
 
 
 def _finalize_and_save(
@@ -114,9 +107,7 @@ def press_draw(
     ax.text(0.01, 0.02, mod_text, transform=ax.transAxes, va="bottom", ha="left", fontsize=8)
     ax.text(0.99, 0.02, acc_text, transform=ax.transAxes, va="bottom", ha="right", fontsize=8)
 
-    output_path = _build_output_path(
-        mapdir, info, mode_1, output_dir=output_dir, include_player_meta=True
-    )
+    output_path = _build_output_path(mapdir, output_dir=output_dir)
     _finalize_and_save(
         fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True, settings=settings
     )
@@ -154,7 +145,7 @@ def realtime_press_draw(
     ax.text(0.01, 0.02, mod_text, transform=ax.transAxes, va="bottom", ha="left", fontsize=8)
     ax.text(0.99, 0.02, acc_text, transform=ax.transAxes, va="bottom", ha="right", fontsize=8)
 
-    output_path = _build_output_path(mapdir, info, mode_1, output_dir=output_dir)
+    output_path = _build_output_path(mapdir, output_dir=output_dir)
     _finalize_and_save(
         fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True, settings=settings
     )
@@ -236,9 +227,7 @@ def realtime_press_scatter_draw(
     fig.suptitle(f"{info.username}, {info.timestamp}\n{subtitle}", fontsize=10, y=0.985)
     fig.tight_layout(rect=(0.02, 0.01, 0.99, 0.93))
 
-    output_path = _build_output_path(
-        mapdir, info, mode_1, output_dir=output_dir, suffix="_scatter"
-    )
+    output_path = _build_output_path(mapdir, output_dir=output_dir)
     fig.savefig(output_path, dpi=settings.dpi)
     plt.close(fig)
     return output_path
@@ -268,7 +257,7 @@ def kps_press_draw(
     ax.set_xlabel("play time(s)", fontsize=15)
     ax.set_ylabel("KPS (keys/s)", fontsize=15)
 
-    output_path = _build_output_path(mapdir, info, mode_1, output_dir=output_dir)
+    output_path = _build_output_path(mapdir, output_dir=output_dir)
     _finalize_and_save(
         fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=True, settings=settings
     )
@@ -365,9 +354,7 @@ def kps_press_split_draw(
     fig.suptitle(f"{info.username}, {info.timestamp}\n{subtitle}", fontsize=10, y=0.985)
     fig.tight_layout(rect=(0.02, 0.01, 0.99, 0.93))
 
-    output_path = _build_output_path(
-        mapdir, info, mode_1, output_dir=output_dir, suffix="_split"
-    )
+    output_path = _build_output_path(mapdir, output_dir=output_dir)
     fig.savefig(output_path, dpi=settings.dpi)
     plt.close(fig)
     return output_path
@@ -429,7 +416,7 @@ def zero_press_draw(
         bbox={"facecolor": "white", "alpha": 0.8, "edgecolor": "none", "pad": 3},
     )
 
-    output_path = _build_output_path(mapdir, info, mode_1, output_dir=output_dir)
+    output_path = _build_output_path(mapdir, output_dir=output_dir)
     _finalize_and_save(
         fig, ax, mapdir, info, mode_1, totf, output_path, show_legend=False, settings=settings
     )
@@ -446,9 +433,8 @@ def replay_comparison_draw(replay_series, beatmap_hash, output_dir=None, setting
     if lane_count == 0:
         raise ValueError("Selected replays contain no press-duration samples")
 
-    target_dir = Path(output_dir) if output_dir is not None else Path("comparison results")
-    target_dir.mkdir(parents=True, exist_ok=True)
-    output_path = target_dir / f"comparison_{_sanitize_filename(beatmap_hash[:12])}.png"
+    target_dir = Path(output_dir) if output_dir is not None else create_analysis_run_dir()
+    output_path = numbered_graph_path(target_dir, "comparison")
 
     fig, ax = plt.subplots()
     lanes = list(range(1, lane_count + 1))

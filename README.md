@@ -35,7 +35,18 @@ Place `.osr` replay files in the `osr files` folder, then run:
 .\.venv\Scripts\python.exe main.py
 ```
 
-Charts are written to `graph results <mode>` by default.
+Each run is saved to a new numbered folder under `analysis`:
+
+```text
+analysis/
+  analysis01/
+    replay-name_graph01.png
+    analysis_summary.csv
+  analysis02/
+    replay-name_graph01.png
+```
+
+When multiple replays are analyzed in one run, each replay's charts are placed in a subfolder named after its filename (without the `.osr` extension). For example, `first.osr` charts go in `analysis01/first/first_graph01.png`. Graphs are numbered in the order they are generated. Summary CSVs and replay comparison charts are saved in the run folder. Use `--output-dir` to choose the parent folder that contains `analysis`.
 
 ### Desktop GUI
 
@@ -57,7 +68,7 @@ Choose a UI language from the menu at the top of the GUI. Select **Configure num
 
 ### Summary CSV
 
-The GUI exports a summary for each replay and lane by default. It includes press/release sample counts, median and 90th-percentile press duration, mean absolute deviation of press duration, and maximum rolling KPS. CSV files are saved in the selected output folder; if no output folder is selected, they are saved next to the replay input folder.
+The GUI exports a summary for each replay and lane by default. It includes press/release sample counts, median and 90th-percentile press duration, mean absolute deviation of press duration, and maximum rolling KPS. The CSV is saved in that run's `analysisNN` folder.
 
 ### Replay Comparison
 

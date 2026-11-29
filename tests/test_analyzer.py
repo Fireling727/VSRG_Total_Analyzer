@@ -40,6 +40,11 @@ from main import (
     zero_finder,
     write_summary_csv,
 )
+from output_paths import (
+    create_analysis_run_dir,
+    create_replay_output_dirs,
+    numbered_graph_path,
+)
 
 
 def _make_mania_replay(mods=Mod.NoMod, username="Test:Player?", sparse_lane=False):
@@ -225,12 +230,13 @@ def test_end_to_end_all_modes_and_cli(tmp_path):
         out_file = presssaver(str(osr_path), mode_1=mode, output_dir=out_dir)
         assert out_file.exists()
         assert out_file.stat().st_size > 0
+        assert out_file.name == f"{osr_path.stem}_graph01.png"
         if mode in (2, 3):
-            scatter_file = out_file.with_name(f"{out_file.stem}_scatter.png")
+            scatter_file = out_file.with_name(f"{osr_path.stem}_graph02.png")
             assert scatter_file.exists()
             assert scatter_file.stat().st_size > 0
         if mode == 4:
-            split_file = out_file.with_name(f"{out_file.stem}_split.png")
+            split_file = out_file.with_name(f"{osr_path.stem}_graph02.png")
             assert split_file.exists()
             assert split_file.stat().st_size > 0
 
@@ -240,7 +246,7 @@ def test_end_to_end_all_modes_and_cli(tmp_path):
         output_dir=tmp_path / "scatter_only",
         realtime_style="scatter",
     )
-    assert scatter_only.name.endswith("_scatter.png") and scatter_only.exists()
+    assert scatter_only.name == f"{osr_path.stem}_graph01.png" and scatter_only.exists()
 
     split_only = presssaver(
         str(osr_path),
@@ -248,7 +254,7 @@ def test_end_to_end_all_modes_and_cli(tmp_path):
         output_dir=tmp_path / "split_only",
         kps_style="split",
     )
-    assert split_only.name.endswith("_split.png") and split_only.exists()
+    assert split_only.name == f"{osr_path.stem}_graph01.png" and split_only.exists()
 
     cli_out = tmp_path / "cli_out"
     generated = main(["--input-dir", str(input_dir), "--output-dir", str(cli_out), "--mode", "all"])
@@ -262,6 +268,39 @@ def test_end_to_end_all_modes_and_cli(tmp_path):
 
 def test_filename_sanitization():
     assert _sanitize_filename('bad:name/with*chars?.osr') == "bad_name_with_chars_.osr"
+
+
+def test_analysis_runs_and_replay_graphs_use_numbered_paths(tmp_path, monkeypatch):
+    replay_dir = tmp_path / "replays"
+    replay_dir.mkdir()
+    replay_path = replay_dir / "my.replay.osr"
+    _make_mania_replay().write_path(replay_path)
+    monkeypatch.chdir(tmp_path)
+
+    first_graph = presssaver(replay_path, mode_1=0)
+    second_graph = presssaver(replay_path, mode_1=0)
+
+    assert first_graph.parent == tmp_path / "analysis" / "analysis01"
+    assert first_graph.name == "my.replay_graph01.png"
+    assert second_graph.parent == tmp_path / "analysis" / "analysis02"
+    assert second_graph.name == "my.replay_graph01.png"
+
+    third_run = create_analysis_run_dir(tmp_path / "custom")
+    replay_paths = [
+        tmp_path / "one" / "same.osr",
+        tmp_path / "two" / "same.osr",
+        tmp_path / "two" / "other.osr",
+    ]
+    replay_output_dirs = create_replay_output_dirs(third_run, replay_paths)
+    assert [path.name for path in replay_output_dirs] == [
+        "same",
+        "same_2",
+        "other",
+    ]
+
+    graph_path = numbered_graph_path(replay_output_dirs[0], "same")
+    graph_path.touch()
+    assert numbered_graph_path(replay_output_dirs[0], "same").name == "same_graph02.png"
 
 
 def test_zero_frame_graph_scatter_aggregates_same_timestamp(tmp_path, monkeypatch):
@@ -367,6 +406,7 @@ def test_summary_csv_and_replay_comparison(tmp_path, monkeypatch):
     assert captured["series"][0]["sample_counts"][0] > 0
     assert len(captured["series"][0]["lane_medians"]) == 4
     assert captured["settings"] == DEFAULT_SETTINGS
+    monkeypatch.undo()
 
     cli_output = tmp_path / "cli-output"
     outputs = main(
@@ -383,4 +423,8 @@ def test_summary_csv_and_replay_comparison(tmp_path, monkeypatch):
     )
     assert len(outputs) == 4
     assert all(Path(output).exists() for output in outputs)
-    assert (cli_output / "analysis_summary.csv").exists()
+    run_dir = cli_output / "analysis" / "analysis01"
+    assert (run_dir / "analysis_summary.csv").exists()
+    assert (run_dir / "comparison_graph01.png").exists()
+    assert (run_dir / "first" / "first_graph01.png").exists()
+    assert (run_dir / "second" / "second_graph01.png").exists()

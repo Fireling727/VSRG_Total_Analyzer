@@ -30,6 +30,7 @@ try:
         replay_comparison_draw,
         zero_press_draw,
     )
+    from .output_paths import create_analysis_run_dir, create_replay_output_dirs
 except ImportError:
     from base import (
         resolve_settings,
@@ -47,6 +48,7 @@ except ImportError:
         replay_comparison_draw,
         zero_press_draw,
     )
+    from output_paths import create_analysis_run_dir, create_replay_output_dirs
 
 
 VALID_MODES = tuple(range(7))
@@ -336,6 +338,8 @@ def presssaver(
         raise ValueError(
             f"Invalid kps_style {kps_style!r}; expected one of {VALID_KPS_STYLES}"
         )
+    if output_dir is None:
+        output_dir = create_analysis_run_dir()
 
     info = osrparse.Replay.from_path(mapdir)
     keyc = find_tot_key(info)
@@ -469,7 +473,7 @@ def _parse_args(argv=None):
     parser.add_argument(
         "--output-dir",
         default=None,
-        help="Optional output directory (default: './graph results <mode>')",
+        help="Parent directory for the analysis folder (default: current directory)",
     )
     parser.add_argument(
         "--mode",
@@ -516,21 +520,24 @@ def main(argv=None):
         print(f"No .osr files found in '{input_path}'.")
         return outputs
 
+    run_dir = create_analysis_run_dir(args.output_dir)
+    replay_output_dirs = create_replay_output_dirs(run_dir, replay_files)
+
     if args.compare_replays:
         try:
-            comparison_path = compare_replays(replay_files, output_dir=args.output_dir)
+            comparison_path = compare_replays(replay_files, output_dir=run_dir)
             outputs.append(comparison_path)
             print(f"Created replay comparison: {comparison_path}")
         except Exception as exc:
             print(f"Failed to compare replays: {exc}")
 
-    for replay_path in replay_files:
+    for replay_path, replay_output_dir in zip(replay_files, replay_output_dirs):
         for mode in modes:
             try:
                 out_path = presssaver(
                     replay_path,
                     mode_1=mode,
-                    output_dir=args.output_dir,
+                    output_dir=replay_output_dir,
                     realtime_style=args.realtime_style,
                     kps_style=args.kps_style,
                 )
@@ -547,8 +554,7 @@ def main(argv=None):
             except Exception as exc:
                 print(f"Failed to summarize '{replay_path}': {exc}")
 
-        summary_dir = Path(args.output_dir) if args.output_dir else input_path
-        summary_path = write_summary_csv(summary_rows, summary_dir / "analysis_summary.csv")
+        summary_path = write_summary_csv(summary_rows, run_dir / "analysis_summary.csv")
         outputs.append(summary_path)
         print(f"Created summary CSV: {summary_path}")
     return outputs

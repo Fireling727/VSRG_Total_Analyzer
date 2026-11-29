@@ -35,7 +35,18 @@ python -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ```
 
-預設圖表會輸出至 `graph results <mode>` 資料夾。
+每次執行會在 `analysis` 資料夾中建立新的編號資料夾：
+
+```text
+analysis/
+  analysis01/
+    replay-name_graph01.png
+    analysis_summary.csv
+  analysis02/
+    replay-name_graph01.png
+```
+
+同一次分析多個 replay 時，各 replay 的圖表會放在以檔名（不含 `.osr` 副檔名）命名的子資料夾中。例如 `first.osr` 的圖表會放在 `analysis01/first/first_graph01.png`。圖檔會依產生順序編號；摘要 CSV 與 replay 比較圖則放在該次的 `analysisNN` 資料夾。可用 `--output-dir` 指定 `analysis` 資料夾的上層位置。
 
 ### 桌面 GUI
 
@@ -57,7 +68,7 @@ GUI 可在上方的語言選單切換介面語言。使用「設定數值參數.
 
 ### 摘要 CSV
 
-GUI 預設會匯出每個 replay、每條 lane 的摘要，包含按壓/放開樣本數、按壓時間中位數與第 90 百分位數、按壓時間平均絕對偏差，以及最高滾動 KPS。CSV 會存入指定的輸出資料夾；若未指定，則存放在 replay 輸入資料夾旁。
+GUI 預設會匯出每個 replay、每條 lane 的摘要，包含按壓/放開樣本數、按壓時間中位數與第 90 百分位數、按壓時間平均絕對偏差，以及最高滾動 KPS。CSV 會存入該次的 `analysisNN` 資料夾。
 
 ### Replay 比較
 
